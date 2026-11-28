@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { Lang } from '../types';
 import { getScenarioJson } from '../content/loadContent';
@@ -17,6 +18,7 @@ import {
   SUB_SIZE,
   edgePoint,
   fittedBlockSize,
+  measureTextWidth,
   midpoint,
 } from '../interactive/drawingGeom';
 import { paletteColor, paletteIconUrl } from '../interactive/palette';
@@ -35,8 +37,7 @@ interface Props {
 
 const SPEEDS = [0.5, 1, 1.5, 2] as const;
 const DEFAULT_STEP_MS = 2400;
-/** Keep labels ~readable (≥ ~10–11px on screen). */
-const MIN_FIT_SCALE = 0.78;
+const FIT_PAD = 48;
 
 function usePrefersReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -51,7 +52,7 @@ function usePrefersReducedMotion() {
   return reduced;
 }
 
-function useIsNarrow(breakpoint = 720) {
+function useIsNarrow(breakpoint = 900) {
   const [narrow, setNarrow] = useState(
     typeof window !== 'undefined' ? window.innerWidth < breakpoint : true,
   );
@@ -80,6 +81,8 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 16, y: 16 });
   const [viewport, setViewport] = useState({ w: 640, h: 360 });
+  /** Dynamic wrap height so the canvas isn't a tall empty box. */
+  const [wrapHeight, setWrapHeight] = useState<number | null>(null);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
@@ -127,66 +130,65 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
       ...graph.blocks.map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
       ...graph.containers.map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h })),
     ];
+    // Include room for edge-label pills above midpoints
+    for (const e of graph.edges) {
+      const ba = graph.blocks.find(b => b.id === e.fromId);
+      const bb = graph.blocks.find(b => b.id === e.toId);
+      if (!ba || !bb) continue;
+      const mx = (ba.x + ba.w / 2 + bb.x + bb.w / 2) / 2;
+      const my = (ba.y + ba.h / 2 + bb.y + bb.h / 2) / 2;
+      boxes.push({ x: mx - 80, y: my - 56, w: 160, h: 48 });
+    }
     if (!boxes.length) return null;
-    const minX = Math.min(...boxes.map(b => b.x)) - 20;
-    const minY = Math.min(...boxes.map(b => b.y)) - 20;
-    const maxX = Math.max(...boxes.map(b => b.x + b.w)) + 20;
-    const maxY = Math.max(...boxes.map(b => b.y + b.h)) + 20;
+    const minX = Math.min(...boxes.map(b => b.x)) - FIT_PAD;
+    const minY = Math.min(...boxes.map(b => b.y)) - FIT_PAD;
+    const maxX = Math.max(...boxes.map(b => b.x + b.w)) + FIT_PAD;
+    const maxY = Math.max(...boxes.map(b => b.y + b.h)) + FIT_PAD;
     return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
   }, [graph]);
 
-  const activeNodesRef = useRef(activeNodes);
-  activeNodesRef.current = activeNodes;
-
-  const fitView = useCallback((opts?: { focusActive?: boolean }) => {
-    if (!worldBounds || !wrapRef.current || !graph) return;
+  /** Fit the entire graph (containers + nodes + edge-label room) into the canvas. */
+  const fitView = useCallback(() => {
+    if (!worldBounds || !wrapRef.current) return;
     const rect = wrapRef.current.getBoundingClientRect();
-    const vw = Math.max(200, rect.width || viewport.w);
-    const vh = Math.max(220, rect.height || viewport.h);
-    const ideal = Math.min((vw - 24) / worldBounds.w, (vh - 24) / worldBounds.h);
+    const vw = Math.max(200, rect.width);
+    const maxH = narrow
+      ? Math.min(420, typeof window !== 'undefined' ? window.innerHeight * 0.48 : 380)
+      : Math.min(520, typeof window !== 'undefined' ? window.innerHeight * 0.55 : 480);
+    const minH = narrow ? 220 : 240;
 
-    let focus = worldBounds;
-    let nextScale = Math.min(1.35, Math.max(0.55, ideal));
+    // Fit whole graph with padding; never floor the scale high enough to clip.
+    const scaleW = (vw - 4) / worldBounds.w;
+    const scaleH = (maxH - 4) / worldBounds.h;
+    const nextScale = Math.min(1.35, scaleW, scaleH);
+    // Height tracks content so the diagram isn't a tiny island in a tall empty box.
+    const contentH = worldBounds.h * nextScale + 4;
+    const usedH = Math.ceil(Math.min(maxH, Math.max(minH, contentH)));
 
-    // Fit button: prefer readable scale, center on the active step when the full graph is too wide.
-    if (opts?.focusActive) {
-      nextScale = Math.min(1.35, Math.max(MIN_FIT_SCALE, ideal));
-      if (ideal < MIN_FIT_SCALE) {
-        const focusBlocks = graph.blocks.filter(b => activeNodesRef.current.has(b.type));
-        if (focusBlocks.length) {
-          const minX = Math.min(...focusBlocks.map(b => b.x)) - 48;
-          const minY = Math.min(...focusBlocks.map(b => b.y)) - 48;
-          const maxX = Math.max(...focusBlocks.map(b => b.x + b.w)) + 48;
-          const maxY = Math.max(...focusBlocks.map(b => b.y + b.h)) + 48;
-          focus = { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
-        }
-      }
-    }
-
+    setWrapHeight(usedH);
     setScale(nextScale);
     setPan({
-      x: (vw - focus.w * nextScale) / 2 - focus.minX * nextScale,
-      y: (vh - focus.h * nextScale) / 2 - focus.minY * nextScale,
+      x: (vw - worldBounds.w * nextScale) / 2 - worldBounds.minX * nextScale,
+      y: (usedH - worldBounds.h * nextScale) / 2 - worldBounds.minY * nextScale,
     });
-    setViewport({ w: vw, h: vh });
-  }, [graph, viewport.h, viewport.w, worldBounds]);
+    setViewport({ w: Math.round(vw), h: usedH });
+  }, [narrow, worldBounds]);
 
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(entries => {
-      const cr = entries[0]?.contentRect;
-      if (!cr) return;
-      setViewport({ w: Math.max(200, cr.width), h: Math.max(220, cr.height) });
+    const ro = new ResizeObserver(() => {
+      // Refit whenever the wrap size changes (orientation / desktop split).
+      requestAnimationFrame(() => fitView());
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [fitView]);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => fitView());
     return () => cancelAnimationFrame(id);
-  }, [fitView, scenarioId, narrow, lang]);
+  }, [fitView, scenarioId, narrow, lang, graph]);
 
   // Autoplay
   useEffect(() => {
@@ -205,7 +207,7 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
     return () => window.clearTimeout(timer);
   }, [playing, stepIndex, steps, speed]);
 
-  // Packet motion — always when a packet exists (unless reduced motion)
+  // Packet motion
   useEffect(() => {
     if (reducedMotion || !step?.packet) {
       setPacketT(0);
@@ -229,7 +231,7 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
     };
   }, [playing, reducedMotion, step, speed, stepIndex]);
 
-  const onPointerDown = (e: React.PointerEvent) => {
+  const onPointerDown = (e: ReactPointerEvent) => {
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 2) {
@@ -240,7 +242,7 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
     }
     panDrag.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
   };
-  const onPointerMove = (e: React.PointerEvent) => {
+  const onPointerMove = (e: ReactPointerEvent) => {
     if (pointers.current.has(e.pointerId)) {
       pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
@@ -248,16 +250,17 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
       const pts = [...pointers.current.values()];
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       const ratio = dist / (pinch.current.dist || 1);
-      setScale(Math.max(MIN_FIT_SCALE, Math.min(2.2, pinch.current.scale * ratio)));
+      setScale(Math.max(0.35, Math.min(2.2, pinch.current.scale * ratio)));
       return;
     }
     if (panDrag.current && pointers.current.size === 1) {
-      const dx = e.clientX - panDrag.current.x;
-      const dy = e.clientY - panDrag.current.y;
-      setPan({ x: panDrag.current.panX + dx, y: panDrag.current.panY + dy });
+      setPan({
+        x: panDrag.current.panX + (e.clientX - panDrag.current.x),
+        y: panDrag.current.panY + (e.clientY - panDrag.current.y),
+      });
     }
   };
-  const onPointerUp = (e: React.PointerEvent) => {
+  const onPointerUp = (e: ReactPointerEvent) => {
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
     if (pointers.current.size === 0) panDrag.current = null;
@@ -310,6 +313,7 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
       <div
         ref={wrapRef}
         className="walkthrough__canvas-wrap"
+        style={wrapHeight ? { height: wrapHeight, minHeight: wrapHeight } : undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -320,7 +324,7 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
           viewBox={`0 0 ${viewport.w} ${viewport.h}`}
           width="100%"
           height="100%"
-          preserveAspectRatio="none"
+          preserveAspectRatio="xMidYMid meet"
           role="img"
           aria-label={t('architectureDiagram', lang)}
         >
@@ -333,32 +337,41 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
             </marker>
           </defs>
           <g transform={`translate(${pan.x} ${pan.y}) scale(${scale})`}>
-            {[...graph.containers].sort((a, b) => b.w * b.h - a.w * a.h).map(c => (
-              <g key={c.id} className="walkthrough-container">
-                <rect
-                  x={c.x}
-                  y={c.y}
-                  width={c.w}
-                  height={c.h}
-                  rx={10}
-                  fill="var(--accent-soft)"
-                  stroke="var(--accent)"
-                  strokeWidth={1.5}
-                  strokeDasharray="6 4"
-                  opacity={0.55}
-                />
-                <text
-                  x={c.x + 12}
-                  y={c.y + 18}
-                  fontSize={12}
-                  fontWeight={700}
-                  fill="var(--text-primary)"
-                  style={{ pointerEvents: 'none' }}
-                >
-                  {resolveContainerLabel(c.label, lang)}
-                </text>
-              </g>
-            ))}
+            {[...graph.containers].sort((a, b) => b.w * b.h - a.w * a.h).map(c => {
+              const label = resolveContainerLabel(c.label, lang);
+              // Keep label inside the container; force LTR anchoring so dir=rtl
+              // on the page doesn't grow the string past the left edge.
+              const labelX = c.x + 14;
+              return (
+                <g key={c.id} className="walkthrough-container">
+                  <rect
+                    x={c.x}
+                    y={c.y}
+                    width={c.w}
+                    height={c.h}
+                    rx={10}
+                    fill="var(--accent-soft)"
+                    stroke="var(--accent)"
+                    strokeWidth={1.5}
+                    strokeDasharray="6 4"
+                    opacity={0.55}
+                  />
+                  <text
+                    x={labelX}
+                    y={c.y + 20}
+                    textAnchor="start"
+                    direction="ltr"
+                    unicodeBidi="isolate"
+                    fontSize={12}
+                    fontWeight={700}
+                    fill="var(--text-primary)"
+                    style={{ pointerEvents: 'none' }}
+                  >
+                    {label}
+                  </text>
+                </g>
+              );
+            })}
 
             {graph.edges.map(edge => {
               const ba = blockById.get(edge.fromId);
@@ -371,6 +384,46 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
               const mid = midpoint(p1, p2);
               const active = activeEdgeKeys.has(edge.key)
                 || (step?.packet && edge.fromType === step.packet.from && edge.toType === step.packet.to);
+              const dx = p2.x - p1.x;
+              const dy = p2.y - p1.y;
+              const len = Math.hypot(dx, dy) || 1;
+              const label = edge.label ? localizedText(edge.label, lang) : '';
+              const labelW = label ? measureTextWidth(label, 10, 600) + 14 : 0;
+              const labelH = 18;
+              const pillHits = (lx: number, ly: number) => {
+                const left = lx - labelW / 2;
+                const top = ly - labelH / 2;
+                return graph.blocks.some(b => !(
+                  left + labelW < b.x || left > b.x + b.w || top + labelH < b.y || top > b.y + b.h
+                ));
+              };
+              // Push far enough to clear endpoint nodes; pick the side that avoids all blocks.
+              const clear = Math.max(ba.w, bb.w) / 2 + labelW / 2 + 12;
+              let lx = mid.x;
+              let ly = mid.y;
+              let placed = false;
+              for (const push of [clear, clear + 16, clear + 32, 28, 48, 64]) {
+                const ox = (-dy / len) * push;
+                const oy = (dx / len) * push;
+                const candidates = [
+                  { x: mid.x + ox, y: mid.y + oy },
+                  { x: mid.x - ox, y: mid.y - oy },
+                ];
+                const free = candidates.find(c => !pillHits(c.x, c.y));
+                if (free) {
+                  lx = free.x;
+                  ly = free.y;
+                  placed = true;
+                  break;
+                }
+              }
+              if (!placed) {
+                // Last resort: offset along the normal with max push.
+                const ox = (-dy / len) * (clear + 40);
+                const oy = (dx / len) * (clear + 40);
+                lx = mid.x + ox;
+                ly = mid.y + oy;
+              }
               return (
                 <g key={edge.id}>
                   <line
@@ -383,17 +436,32 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
                     opacity={active ? 1 : 0.22}
                     markerEnd={active ? 'url(#wt-arrow-active)' : 'url(#wt-arrow-fwd)'}
                   />
-                  {edge.label && active && (
-                    <text
-                      x={mid.x}
-                      y={mid.y - 10}
-                      textAnchor="middle"
-                      fontSize={10}
-                      fontWeight={600}
-                      fill="var(--text-secondary)"
-                    >
-                      {localizedText(edge.label, lang)}
-                    </text>
+                  {label && active && (
+                    <g transform={`translate(${lx}, ${ly})`}>
+                      <rect
+                        x={-labelW / 2}
+                        y={-11}
+                        width={labelW}
+                        height={18}
+                        rx={9}
+                        fill="var(--bg-elevated)"
+                        stroke="var(--border-default)"
+                        strokeWidth={1}
+                        opacity={0.96}
+                      />
+                      <text
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        direction="ltr"
+                        unicodeBidi="isolate"
+                        y={0}
+                        fontSize={10}
+                        fontWeight={600}
+                        fill="var(--text-primary)"
+                      >
+                        {label}
+                      </text>
+                    </g>
                   )}
                 </g>
               );
@@ -404,7 +472,11 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
               const active = !step || activeNodes.has(block.type);
               const highlighted = activeNodes.has(block.type);
               const icon = paletteIconUrl(block.type);
-              const textX = block.x + PAD_X + ICON + GAP;
+              // Same geometry as DrawingBoard: icon tile on the left, title/subtitle
+              // beside it with GAP. Force LTR SVG text direction so Arabic labels
+              // still shape correctly without dir=rtl shoving glyphs over the icon.
+              const iconX = block.x + PAD_X;
+              const textDrawX = iconX + ICON + GAP;
               const lineY0 = block.y + PAD_Y + LABEL_SIZE;
               return (
                 <g
@@ -425,7 +497,7 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
                   {icon && (
                     <>
                       <rect
-                        x={block.x + PAD_X - 2}
+                        x={iconX - 2}
                         y={block.y + (block.h - ICON) / 2 - 2}
                         width={ICON + 4}
                         height={ICON + 4}
@@ -434,7 +506,7 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
                       />
                       <image
                         href={icon}
-                        x={block.x + PAD_X}
+                        x={iconX}
                         y={block.y + (block.h - ICON) / 2}
                         width={ICON}
                         height={ICON}
@@ -445,8 +517,11 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
                   {fit.lines.map((line, i) => (
                     <text
                       key={i}
-                      x={textX}
+                      x={textDrawX}
                       y={lineY0 + i * (LABEL_SIZE + 3)}
+                      textAnchor="start"
+                      direction="ltr"
+                      unicodeBidi="isolate"
                       fill="#fff"
                       fontSize={LABEL_SIZE}
                       fontWeight={700}
@@ -456,8 +531,11 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
                     </text>
                   ))}
                   <text
-                    x={textX}
+                    x={textDrawX}
                     y={lineY0 + fit.lines.length * (LABEL_SIZE + 3) + 2}
+                    textAnchor="start"
+                    direction="ltr"
+                    unicodeBidi="isolate"
                     fill="rgba(255,255,255,0.9)"
                     fontSize={SUB_SIZE}
                     style={{ pointerEvents: 'none' }}
@@ -470,13 +548,7 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
 
             {packetEdge && (
               <g className="walkthrough-packet" style={{ pointerEvents: 'none' }}>
-                <circle
-                  cx={packetEdge.x}
-                  cy={packetEdge.y}
-                  r={10}
-                  fill="var(--color-gold)"
-                  opacity={0.35}
-                />
+                <circle cx={packetEdge.x} cy={packetEdge.y} r={10} fill="var(--color-gold)" opacity={0.35} />
                 <circle
                   cx={packetEdge.x}
                   cy={packetEdge.y}
@@ -516,12 +588,7 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
           <button type="button" className="walkthrough__btn" onClick={goNext} aria-label={t('walkthroughNext', lang)} disabled={stepIndex >= maxStep}>
             {rtl ? '◀' : '▶'}
           </button>
-          <button
-            type="button"
-            className="walkthrough__btn"
-            onClick={() => fitView({ focusActive: true })}
-            aria-label={t('toolFit', lang)}
-          >
+          <button type="button" className="walkthrough__btn" onClick={() => fitView()} aria-label={t('toolFit', lang)}>
             {t('toolFit', lang)}
           </button>
         </div>
@@ -558,7 +625,6 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
           </label>
         </div>
 
-        {/* Force LTR so value 0 is at the visual start (left), matching step index */}
         <label className="walkthrough__scrubber" dir="ltr">
           <span className="visually-hidden">{t('walkthroughScrubber', lang)}</span>
           <input

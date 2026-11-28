@@ -126,9 +126,9 @@ export type WalkthroughEdge = {
   label: Bi;
 };
 
-const H_GAP = 36;
-const V_GAP = 28;
-const PAD = 24;
+const H_GAP = 48;
+const V_GAP = 36;
+const PAD = 28;
 
 export type NodeSizeFn = (type: ComponentType) => { w: number; h: number };
 
@@ -291,10 +291,10 @@ export function layoutToWalkthroughGraph(
       return { id: c.id, label: c.label, x: c.x, y: c.y, w: c.w, h: c.h, memberIds };
     }
     const placedMembers = blocks.filter(b => memberIds.includes(b.id));
-    const minX = Math.min(...placedMembers.map(b => b.x)) - 20;
-    const minY = Math.min(...placedMembers.map(b => b.y)) - 36;
-    const maxX = Math.max(...placedMembers.map(b => b.x + b.w)) + 20;
-    const maxY = Math.max(...placedMembers.map(b => b.y + b.h)) + 20;
+    const minX = Math.min(...placedMembers.map(b => b.x)) - 28;
+    const minY = Math.min(...placedMembers.map(b => b.y)) - 40;
+    const maxX = Math.max(...placedMembers.map(b => b.x + b.w)) + 28;
+    const maxY = Math.max(...placedMembers.map(b => b.y + b.h)) + 24;
     return {
       id: c.id,
       label: c.label,

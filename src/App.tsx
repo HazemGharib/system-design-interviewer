@@ -627,11 +627,14 @@ function ResultsTable({ rows, lang }: { rows: { stage: string; done: number; tot
 
 function FloatingBar({ children }: { children: ReactNode }) {
   return (
-    <div style={{
-      position: 'fixed', bottom: 0, left: 0, right: 0, display: 'flex', justifyContent: 'center', gap: 12,
-      padding: '16px 20px', background: 'var(--bg-elevated)', borderTop: '1px solid var(--border-default)',
-      boxShadow: '0 -4px 20px rgba(0,0,0,0.08)', zIndex: 100,
-    }}>
+    <div
+      className="floating-bar"
+      style={{
+        position: 'fixed', bottom: 0, left: 0, right: 0, display: 'flex', justifyContent: 'center', gap: 12,
+        padding: '16px 20px', background: 'var(--bg-elevated)', borderTop: '1px solid var(--border-default)',
+        boxShadow: '0 -4px 20px rgba(0,0,0,0.08)', zIndex: 100,
+      }}
+    >
       {children}
     </div>
   );

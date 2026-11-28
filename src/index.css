@@ -104,13 +104,18 @@ textarea {
   font-family: inherit;
 }
 
+/* Floating bottom nav clearance (measured ~91px on mobile + safe-area) */
+:root {
+  --floating-bar-height: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
 /* Safe area insets for notched devices */
 @supports (padding: env(safe-area-inset-bottom)) {
   .floating-bar {
     padding-bottom: calc(16px + env(safe-area-inset-bottom));
   }
   .page-container {
-    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--floating-bar-height) + 24px);
   }
 }
 
@@ -928,8 +933,8 @@ html, body {
   }
 
   .walkthrough__canvas-wrap {
-    min-height: 320px;
-    height: min(52vh, 420px);
+    min-height: 280px;
+    height: min(48vh, 400px);
     /* keep clear of fixed language toggle */
     margin-top: 4px;
   }
@@ -941,6 +946,7 @@ html, body {
 
   .architecture-reveal {
     padding-top: 8px;
+    margin-bottom: var(--floating-bar-height);
   }
 
   .template-picker.is-modal {
@@ -1236,7 +1242,8 @@ html, body {
   background: var(--bg-subtle);
   border-radius: var(--radius-lg);
   scroll-margin-top: 56px;
-  margin-bottom: 72px; /* clear fixed bottom nav so scrubber stays reachable */
+  /* Clear fixed bottom nav; panel also pads for selects */
+  margin-bottom: var(--floating-bar-height);
 }
 
 .architecture-reveal__title {
@@ -1263,8 +1270,9 @@ html, body {
 .walkthrough__canvas-wrap {
   position: relative;
   width: 100%;
-  min-height: 300px;
-  height: clamp(300px, 46vh, 480px);
+  min-height: 280px;
+  /* Default; JS Fit sets an inline height so the graph fills the box */
+  height: clamp(280px, 42vh, 520px);
   border: 1px solid var(--border-default);
   border-radius: 12px;
   overflow: hidden;
@@ -1296,9 +1304,12 @@ html, body {
   border-radius: 12px;
   background: var(--bg-elevated);
   padding: 10px 12px;
+  /* Extra pad so speed/flow selects clear the fixed FloatingBar when scrolled */
+  padding-bottom: calc(10px + var(--floating-bar-height));
   display: flex;
   flex-direction: column;
   gap: 8px;
+  scroll-margin-bottom: var(--floating-bar-height);
 }
 
 .walkthrough__panel-row {
@@ -1316,20 +1327,43 @@ html, body {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  scroll-margin-bottom: var(--floating-bar-height);
 }
 
 @media (min-width: 860px) {
+  /* Full-width diagram so Fit can scale the graph up; panel sits below */
   .walkthrough {
-    display: grid;
-    grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.85fr);
-    align-items: stretch;
+    display: flex;
+    flex-direction: column;
     gap: 14px;
   }
 
   .walkthrough__canvas-wrap {
-    min-height: 380px;
-    height: min(56vh, 520px);
+    min-height: 280px;
+    height: min(52vh, 520px);
   }
+
+  .walkthrough__panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) auto;
+    grid-template-areas:
+      'meta meta'
+      'caption controls'
+      'selects selects'
+      'scrubber scrubber';
+    gap: 8px 14px;
+    align-items: center;
+  }
+
+  .walkthrough__step-meta { grid-area: meta; }
+  .walkthrough__caption { grid-area: caption; margin: 0; }
+  .walkthrough__panel-row--controls { grid-area: controls; justify-content: flex-end; }
+  .walkthrough__panel-row--selects {
+    grid-area: selects;
+    grid-template-columns: minmax(0, 1fr) 140px;
+    max-width: 420px;
+  }
+  .walkthrough__scrubber { grid-area: scrubber; }
 }
 
 .walkthrough__flow,

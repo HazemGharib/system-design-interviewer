@@ -12,6 +12,7 @@ import {
   type PaletteItem,
 } from '../interactive/palette';
 import { t } from '../i18n';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface SharedProps {
   lang: Lang;
@@ -179,6 +180,7 @@ export function DrawingPaletteMobile({
   const [query, setQuery] = useState('');
   const [recent, setRecent] = useState<ComponentType[]>(() => readRecentTypes());
   const dragStartY = useRef<number | null>(null);
+  useBodyScrollLock(sheetOpen);
 
   useEffect(() => {
     if (!sheetOpen) setQuery('');

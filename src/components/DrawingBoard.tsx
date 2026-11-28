@@ -51,6 +51,7 @@ import {
   type DrawingTemplate,
 } from '../interactive/templates';
 import { localizedText, t } from '../i18n';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 type Tool = 'select' | 'connect' | 'container' | 'delete';
 type Sel =
@@ -110,6 +111,7 @@ export function DrawingBoard({ scenarioId, lang, state, onChange }: Props) {
   const [templateOpen, setTemplateOpen] = useState(false);
   const [isNarrow, setIsNarrow] = useState(false);
   const didInitialFit = useRef(false);
+  useBodyScrollLock(templateOpen);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);

@@ -5,7 +5,7 @@
     "en": "Ride-Sharing System"
   },
   "description": {
-    "ar": "صمم نظام matching وتتبع لمسارح الرحلات",
+    "ar": "صمم نظام matching وتتبع لمشاركة الرحلات",
     "en": "Design a matching and tracking system for ride-sharing"
   },
   "difficulty": {
@@ -1168,16 +1168,28 @@
           "en": "workers"
         },
         "format": "count",
-        "expr": "peakTripQps / matchWorkersQps",
+        "expr": "ceil(matchCpuUnits / (matchWorkersQps * candidates))",
         "display": [
           {
-            "ref": "peakTripQps"
+            "text": "ceil("
           },
           {
-            "text": " ÷ "
+            "ref": "matchCpuUnits"
+          },
+          {
+            "text": " ÷ ("
           },
           {
             "var": "matchWorkersQps"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "candidates"
+          },
+          {
+            "text": "))"
           }
         ],
         "practice": true
@@ -1193,8 +1205,8 @@
         "en": "2) Location QPS = active drivers × Hz."
       },
       {
-        "ar": "3) Match workers من peak trip QPS ÷ per-worker capacity.",
-        "en": "3) Match workers from peak trip QPS ÷ per-worker capacity."
+        "ar": "3) Match work units = peak trip QPS × candidates؛ workers = ceil(units ÷ (matches/worker × candidates)).",
+        "en": "3) Match work units = peak trip QPS × candidates; workers = ceil(units ÷ (matches/worker × candidates))."
       }
     ]
   },
@@ -1391,14 +1403,14 @@
           "en": "trip APIs"
         }
       },
-      {
-        "from": "websocket",
-        "to": "presence",
-        "label": {
-          "ar": "location",
-          "en": "location"
-        }
-      },
+        {
+          "from": "websocket",
+          "to": "presence",
+          "label": {
+            "ar": "location / offer",
+            "en": "location / offer"
+          }
+        },
       {
         "from": "api",
         "to": "queue",
@@ -1540,8 +1552,8 @@
         {
           "id": "w2",
           "caption": {
-            "ar": "WS/API يوصل الطلب",
-            "en": "WS/API receives the request"
+            "ar": "WS gateway يستقبل الطلب",
+            "en": "WS gateway receives the request"
           },
           "nodes": [
             "lb",
@@ -1557,6 +1569,26 @@
         },
         {
           "id": "w3",
+          "caption": {
+            "ar": "Router يوجّه للـ trip API",
+            "en": "Router forwards to the trip API"
+          },
+          "nodes": [
+            "websocket",
+            "router",
+            "api"
+          ],
+          "edgeKeys": [
+            "websocket->router",
+            "router->api"
+          ],
+          "packet": {
+            "from": "router",
+            "to": "api"
+          }
+        },
+        {
+          "id": "w4",
           "caption": {
             "ar": "Trip intent يتسجل",
             "en": "Trip intent is recorded"
@@ -1574,7 +1606,7 @@
           }
         },
         {
-          "id": "w4",
+          "id": "w5",
           "caption": {
             "ar": "Match job على الـ queue",
             "en": "Match job on the queue"
@@ -1592,7 +1624,7 @@
           }
         },
         {
-          "id": "w5",
+          "id": "w6",
           "caption": {
             "ar": "Worker يبحث في geo index",
             "en": "Worker searches the geo index"
@@ -1610,10 +1642,10 @@
           }
         },
         {
-          "id": "w6",
+          "id": "w7",
           "caption": {
-            "ar": "عرض/تعيين للسواق عبر realtime",
-            "en": "Offer/assign to driver over realtime"
+            "ar": "عرض/تعيين للسواق عبر presence/realtime",
+            "en": "Offer/assign to driver via presence/realtime"
           },
           "nodes": [
             "websocket",

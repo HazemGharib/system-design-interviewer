@@ -23,10 +23,15 @@
   --border-subtle: rgba(0, 0, 0, 0.05);
   --accent: var(--color-teal);
   --accent-soft: var(--color-teal-soft);
+  /* Primary filled controls: dark teal + white (AA on both themes) */
+  --btn-primary-bg: var(--color-teal);
+  --btn-primary-fg: #ffffff;
   --success: #16a34a;
   --success-bg: rgba(22, 163, 74, 0.1);
+  --success-fg: #14532d;
   --warning: #ca8a04;
-  --warning-bg: rgba(202, 138, 4, 0.1);
+  --warning-bg: rgba(202, 138, 4, 0.14);
+  --warning-fg: #854d0e;
   
   /* Spacing */
   --radius-sm: 4px;
@@ -59,10 +64,15 @@ html[lang="en"] {
     --border-subtle: rgba(255, 255, 255, 0.05);
     --accent: #7ED4C0;
     --accent-soft: rgba(126, 212, 192, 0.16);
+    /* Keep light accent for links; darker fill for primary buttons (white text AA) */
+    --btn-primary-bg: #155E57;
+    --btn-primary-fg: #ffffff;
     --success: #22c55e;
     --success-bg: rgba(34, 197, 94, 0.15);
+    --success-fg: #86efac;
     --warning: #eab308;
     --warning-bg: rgba(234, 179, 8, 0.15);
+    --warning-fg: #fde68a;
     --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.32);
     --color-gold: #E3C37A;
   }
@@ -107,6 +117,13 @@ textarea {
 /* Floating bottom nav clearance (measured ~91px on mobile + safe-area) */
 :root {
   --floating-bar-height: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Hide in-card Prev/Next on narrow screens — FloatingBar already shows them */
+@media (max-width: 640px) {
+  .stage-actions__nav {
+    display: none !important;
+  }
 }
 
 /* Safe area insets for notched devices */
@@ -183,8 +200,8 @@ html, body {
 }
 
 .capacity-calc__mode-btn.is-active {
-  background: var(--accent);
-  color: #fff;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
 }
 
 .capacity-calc__hint {
@@ -558,9 +575,9 @@ html, body {
 }
 
 .drawing-toolbar__btn.is-active {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  border-color: var(--btn-primary-bg);
 }
 
 .drawing-toolbar__btn:disabled {
@@ -1011,9 +1028,9 @@ html, body {
 }
 
 .scenario-picker__chip.is-active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
 }
 
 .scenario-picker__grid {
@@ -1081,17 +1098,31 @@ html, body {
 
 .scenario-card__badge--easy {
   background: var(--success-bg);
-  color: var(--success);
+  color: var(--success-fg);
 }
 
 .scenario-card__badge--medium {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--color-teal-mid);
 }
 
 .scenario-card__badge--hard {
   background: var(--warning-bg);
-  color: var(--warning);
+  color: var(--warning-fg);
+}
+
+@media (prefers-color-scheme: dark) {
+  .scenario-card__badge--easy {
+    color: var(--success-fg);
+  }
+
+  .scenario-card__badge--medium {
+    color: var(--accent);
+  }
+
+  .scenario-card__badge--hard {
+    color: var(--warning-fg);
+  }
 }
 
 .scenario-card__desc {
@@ -1440,9 +1471,9 @@ body.sheet-open .floating-bar {
 }
 
 .walkthrough__btn--primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
   min-width: 56px;
 }
 

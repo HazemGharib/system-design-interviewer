@@ -2,7 +2,7 @@
   "items": [
     {
       "type": "client",
-      "label": { "ar": "Client", "en": "Client" },
+      "label": { "ar": "عميل", "en": "Client" },
       "color": "#0C2E36",
       "short": "CL",
       "category": "networking",
@@ -11,7 +11,7 @@
     },
     {
       "type": "lb",
-      "label": { "ar": "Load Balancer", "en": "Load Balancer" },
+      "label": { "ar": "موزّع حمل", "en": "Load Balancer" },
       "color": "#155E57",
       "short": "LB",
       "category": "networking",
@@ -20,7 +20,7 @@
     },
     {
       "type": "cdn",
-      "label": { "ar": "CDN", "en": "CDN" },
+      "label": { "ar": "CDN (توزيع محتوى)", "en": "CDN" },
       "color": "#8B5CF6",
       "short": "CDN",
       "category": "networking",
@@ -29,16 +29,16 @@
     },
     {
       "type": "websocket",
-      "label": { "ar": "WebSocket Server", "en": "WebSocket Server" },
+      "label": { "ar": "خادم WebSocket", "en": "WebSocket Server" },
       "color": "#0E7490",
       "short": "WS",
       "category": "networking",
-      "awsService": { "ar": "API Gateway", "en": "API Gateway" },
+      "awsService": { "ar": "API Gateway WS / ALB+ECS", "en": "API Gateway WS / ALB+ECS" },
       "icon": "aws-icons/apigateway.svg"
     },
     {
       "type": "api",
-      "label": { "ar": "API Server", "en": "API Server" },
+      "label": { "ar": "خادم API", "en": "API Server" },
       "color": "#1A7A6D",
       "short": "API",
       "category": "compute",
@@ -47,16 +47,16 @@
     },
     {
       "type": "worker",
-      "label": { "ar": "Worker", "en": "Worker" },
+      "label": { "ar": "عامل", "en": "Worker" },
       "color": "#92400E",
       "short": "WK",
       "category": "compute",
-      "awsService": { "ar": "Lambda", "en": "Lambda" },
+      "awsService": { "ar": "ECS / Lambda / Batch", "en": "ECS / Lambda / Batch" },
       "icon": "aws-icons/lambda.svg"
     },
     {
       "type": "kgs",
-      "label": { "ar": "Key Generator", "en": "Key Generator" },
+      "label": { "ar": "مولّد مفاتيح", "en": "Key Generator" },
       "color": "#065F46",
       "short": "KGS",
       "category": "compute",
@@ -65,7 +65,7 @@
     },
     {
       "type": "storage",
-      "label": { "ar": "Object Storage", "en": "Object Storage" },
+      "label": { "ar": "تخزين كائنات", "en": "Object Storage" },
       "color": "#6B4C9A",
       "short": "S3",
       "category": "storage",
@@ -74,7 +74,7 @@
     },
     {
       "type": "db",
-      "label": { "ar": "Database", "en": "Database" },
+      "label": { "ar": "قاعدة بيانات", "en": "Database" },
       "color": "#2A6F97",
       "short": "DB",
       "category": "data",
@@ -83,7 +83,7 @@
     },
     {
       "type": "replica",
-      "label": { "ar": "Read Replica", "en": "Read Replica" },
+      "label": { "ar": "نسخة قراءة", "en": "Read Replica" },
       "color": "#468FAF",
       "short": "RR",
       "category": "data",
@@ -92,7 +92,7 @@
     },
     {
       "type": "cache",
-      "label": { "ar": "Cache", "en": "Cache" },
+      "label": { "ar": "كاش", "en": "Cache" },
       "color": "#C9A227",
       "short": "CA",
       "category": "data",
@@ -101,7 +101,7 @@
     },
     {
       "type": "presence",
-      "label": { "ar": "Presence", "en": "Presence" },
+      "label": { "ar": "حضور", "en": "Presence" },
       "color": "#047857",
       "short": "PRE",
       "category": "data",
@@ -110,7 +110,7 @@
     },
     {
       "type": "queue",
-      "label": { "ar": "Queue", "en": "Queue" },
+      "label": { "ar": "طابور", "en": "Queue" },
       "color": "#B45309",
       "short": "Q",
       "category": "messaging",
@@ -119,7 +119,7 @@
     },
     {
       "type": "dlq",
-      "label": { "ar": "DLQ", "en": "DLQ" },
+      "label": { "ar": "طابور ميت (DLQ)", "en": "DLQ" },
       "color": "#991B1B",
       "short": "DLQ",
       "category": "messaging",
@@ -128,7 +128,7 @@
     },
     {
       "type": "push",
-      "label": { "ar": "Push Notification", "en": "Push Notification" },
+      "label": { "ar": "إشعار دفع", "en": "Push Notification" },
       "color": "#9D174D",
       "short": "PUSH",
       "category": "messaging",
@@ -137,16 +137,16 @@
     },
     {
       "type": "router",
-      "label": { "ar": "Message Router", "en": "Message Router" },
+      "label": { "ar": "موجّه رسائل", "en": "Message Router" },
       "color": "#1E40AF",
       "short": "RT",
       "category": "messaging",
-      "awsService": { "ar": "EventBridge", "en": "EventBridge" },
+      "awsService": { "ar": "ECS / MSK / EventBridge", "en": "ECS / MSK / EventBridge" },
       "icon": "aws-icons/eventbridge.svg"
     },
     {
       "type": "monitoring",
-      "label": { "ar": "Monitoring", "en": "Monitoring" },
+      "label": { "ar": "مراقبة", "en": "Monitoring" },
       "color": "#374151",
       "short": "MON",
       "category": "observability",

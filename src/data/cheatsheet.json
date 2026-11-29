@@ -14,7 +14,7 @@
             "en": "Read-heavy load and high latency"
           },
           "patterns": {
-            "ar": "Caching (cache-aside / write-through / write-back) + read replicas + CDN",
+            "ar": "Caching (cache-aside / write-through / write-back) + نسخ قراءة + CDN",
             "en": "Caching (cache-aside / write-through / write-back) + read replicas + CDN"
           },
           "when": {
@@ -49,7 +49,7 @@
             "en": "App needs full control of cache"
           },
           "patterns": {
-            "ar": "Cache-aside (lazy loading)",
+            "ar": "Cache-aside (تحميل كسول)",
             "en": "Cache-aside (lazy loading)"
           },
           "when": {
@@ -68,8 +68,7 @@
             "cache"
           ],
           "termIds": [
-            "cache-aside",
-            "slo"
+            "cache-aside"
           ]
         },
         {
@@ -79,7 +78,7 @@
             "en": "Need stronger cache/DB consistency"
           },
           "patterns": {
-            "ar": "Write-through cache",
+            "ar": "كاش write-through",
             "en": "Write-through cache"
           },
           "when": {
@@ -108,7 +107,7 @@
             "en": "Many writes and you want to absorb them"
           },
           "patterns": {
-            "ar": "Write-behind / write-back",
+            "ar": "كاش write-behind / write-back",
             "en": "Write-behind / write-back"
           },
           "when": {
@@ -138,7 +137,7 @@
             "en": "Thundering herd on the same key"
           },
           "patterns": {
-            "ar": "Request coalescing / lock / probabilistic early expiration",
+            "ar": "دمج الطلبات / قفل / انتهاء مبكر احتمالي",
             "en": "Request coalescing / lock / probabilistic early expiration"
           },
           "when": {
@@ -169,7 +168,7 @@
             "en": "Cache is full and needs eviction policy"
           },
           "patterns": {
-            "ar": "LRU / LFU / TTL-based eviction",
+            "ar": "طرد LRU / LFU / مبني على TTL",
             "en": "LRU / LFU / TTL-based eviction"
           },
           "when": {
@@ -210,7 +209,7 @@
             "en": "Write-heavy load on a single DB"
           },
           "patterns": {
-            "ar": "Sharding/partitioning + write-behind + LSM stores",
+            "ar": "Sharding/partitioning + write-behind + مخازن LSM",
             "en": "Sharding/partitioning + write-behind + LSM stores"
           },
           "when": {
@@ -241,7 +240,7 @@
             "en": "Need to distribute data across nodes"
           },
           "patterns": {
-            "ar": "Range / Hash / Directory / Geo sharding",
+            "ar": "تقسيم Range / Hash / Directory / Geo",
             "en": "Range / Hash / Directory / Geo sharding"
           },
           "when": {
@@ -270,7 +269,7 @@
             "en": "Adding/removing nodes causes huge rebalance"
           },
           "patterns": {
-            "ar": "Consistent hashing (+ virtual nodes)",
+            "ar": "Consistent hashing (+ عقد افتراضية)",
             "en": "Consistent hashing (+ virtual nodes)"
           },
           "when": {
@@ -303,7 +302,7 @@
             "en": "One key takes most of the traffic"
           },
           "patterns": {
-            "ar": "Key salting / local caches / request coalescing / CDN",
+            "ar": "تمليح المفاتيح / كاش محلي / دمج الطلبات / CDN",
             "en": "Key salting / local caches / request coalescing / CDN"
           },
           "when": {
@@ -344,7 +343,7 @@
             "en": "Slow tasks block the request path"
           },
           "patterns": {
-            "ar": "Async queue + workers + DLQ",
+            "ar": "طابور غير متزامن + workers + DLQ",
             "en": "Async queue + workers + DLQ"
           },
           "when": {
@@ -376,7 +375,7 @@
             "en": "Need messaging: classic queue or log?"
           },
           "patterns": {
-            "ar": "Queue (SQS/Rabbit) vs Log (Kafka)",
+            "ar": "طابور (SQS/Rabbit) مقابل سجل (Kafka)",
             "en": "Queue (SQS/Rabbit) vs Log (Kafka)"
           },
           "when": {
@@ -406,7 +405,7 @@
             "en": "Need to speed up queue processing"
           },
           "patterns": {
-            "ar": "Competing consumers / consumer groups",
+            "ar": "مستهلكون متنافسون / مجموعات مستهلكين",
             "en": "Competing consumers / consumer groups"
           },
           "when": {
@@ -435,7 +434,7 @@
             "en": "Some tasks are more important"
           },
           "patterns": {
-            "ar": "Priority queue / separate high-pri queues",
+            "ar": "طابور أولوية / طوابير عالية الأولوية منفصلة",
             "en": "Priority queue / separate high-pri queues"
           },
           "when": {
@@ -464,7 +463,7 @@
             "en": "Message larger than broker limit"
           },
           "patterns": {
-            "ar": "Claim Check pattern",
+            "ar": "نمط Claim Check",
             "en": "Claim Check pattern"
           },
           "when": {
@@ -496,7 +495,7 @@
             "en": "Messages are duplicated"
           },
           "patterns": {
-            "ar": "Idempotent consumer + idempotency keys",
+            "ar": "مستهلك idempotent + مفاتيح idempotency",
             "en": "Idempotent consumer + idempotency keys"
           },
           "when": {
@@ -535,7 +534,7 @@
             "en": "Large uploads go through app servers"
           },
           "patterns": {
-            "ar": "Presigned URLs / direct-to-object-storage + multipart",
+            "ar": "روابط Presigned / رفع مباشر لـ object storage + multipart",
             "en": "Presigned URLs / direct-to-object-storage + multipart"
           },
           "when": {
@@ -566,7 +565,7 @@
             "en": "Large unstructured data"
           },
           "patterns": {
-            "ar": "Object / blob storage",
+            "ar": "تخزين كائنات / blob",
             "en": "Object / blob storage"
           },
           "when": {
@@ -595,7 +594,7 @@
             "en": "Different data needs different stores"
           },
           "patterns": {
-            "ar": "Polyglot persistence",
+            "ar": "تخزين متعدد التقنيات (polyglot persistence)",
             "en": "Polyglot persistence"
           },
           "when": {
@@ -625,7 +624,7 @@
             "en": "Time-ordered metrics/events"
           },
           "patterns": {
-            "ar": "Time-series DB / columnar stores",
+            "ar": "قاعدة بيانات زمنية / مخازن عمودية",
             "en": "Time-series DB / columnar stores"
           },
           "when": {
@@ -645,7 +644,7 @@
             "observability"
           ],
           "termIds": [
-            "observability"
+            "time-series-db"
           ]
         }
       ]
@@ -664,7 +663,7 @@
             "en": "Spiky traffic overwhelms the system"
           },
           "patterns": {
-            "ar": "Autoscaling + load shedding + rate limiting + backpressure",
+            "ar": "Autoscaling + إسقاط حمل + تحديد معدل + backpressure",
             "en": "Autoscaling + load shedding + rate limiting + backpressure"
           },
           "when": {
@@ -699,7 +698,7 @@
             "en": "Abuse or aggressive clients"
           },
           "patterns": {
-            "ar": "Token bucket / leaky bucket / fixed+sliding window",
+            "ar": "Token bucket / leaky bucket / نافذة ثابتة+منزلقة",
             "en": "Token bucket / leaky bucket / fixed+sliding window"
           },
           "when": {
@@ -730,7 +729,7 @@
             "en": "Dependency fails and cascades"
           },
           "patterns": {
-            "ar": "Circuit breaker + timeouts + retries with backoff+jitter + bulkhead",
+            "ar": "Circuit breaker + timeouts + إعادة بمحاولة مع backoff+jitter + bulkhead",
             "en": "Circuit breaker + timeouts + retries with backoff+jitter + bulkhead"
           },
           "when": {
@@ -761,7 +760,7 @@
             "en": "Critical service unavailable"
           },
           "patterns": {
-            "ar": "Fallback / graceful degradation / cached responses",
+            "ar": "Fallback / تدهور لطيف / ردود من الكاش",
             "en": "Fallback / graceful degradation / cached responses"
           },
           "when": {
@@ -790,7 +789,7 @@
             "en": "Need to remove unhealthy instances"
           },
           "patterns": {
-            "ar": "Liveness + readiness health checks",
+            "ar": "فحوصات صحة liveness + readiness",
             "en": "Liveness + readiness health checks"
           },
           "when": {
@@ -828,7 +827,7 @@
             "en": "Single point of failure takes service down"
           },
           "patterns": {
-            "ar": "Replication + failover + multi-AZ / multi-region",
+            "ar": "نسخ + failover + multi-AZ / multi-region",
             "en": "Replication + failover + multi-AZ / multi-region"
           },
           "when": {
@@ -859,7 +858,7 @@
             "en": "Need to replicate data"
           },
           "patterns": {
-            "ar": "Leader-follower / multi-leader / leaderless",
+            "ar": "Leader-follower / multi-leader / بدون قائد",
             "en": "Leader-follower / multi-leader / leaderless"
           },
           "when": {
@@ -890,7 +889,7 @@
             "en": "Need balance of consistency and availability"
           },
           "patterns": {
-            "ar": "Quorum reads/writes (R+W > N)",
+            "ar": "قراءات/كتابات Quorum (R+W > N)",
             "en": "Quorum reads/writes (R+W > N)"
           },
           "when": {
@@ -922,7 +921,7 @@
             "en": "Need durability before ack"
           },
           "patterns": {
-            "ar": "Write-ahead log (WAL)",
+            "ar": "سجل write-ahead (WAL)",
             "en": "Write-ahead log (WAL)"
           },
           "when": {
@@ -941,8 +940,7 @@
             "reliability"
           ],
           "termIds": [
-            "wal",
-            "ttl"
+            "wal"
           ]
         },
         {
@@ -952,7 +950,7 @@
             "en": "Need one leader for coordinated work"
           },
           "patterns": {
-            "ar": "Leader election (ZooKeeper/etcd/Raft)",
+            "ar": "انتخاب قائد (ZooKeeper/etcd/Raft)",
             "en": "Leader election (ZooKeeper/etcd/Raft)"
           },
           "when": {
@@ -982,7 +980,7 @@
             "en": "Need strong distributed agreement"
           },
           "patterns": {
-            "ar": "Raft / Paxos",
+            "ar": "إجماع Raft / Paxos",
             "en": "Raft / Paxos"
           },
           "when": {
@@ -1020,7 +1018,7 @@
             "en": "Distant users with noticeable slowness"
           },
           "patterns": {
-            "ar": "CDN + geo-DNS + edge compute / regionalization",
+            "ar": "CDN + geo-DNS + حوسبة طرفية / أقلمة",
             "en": "CDN + geo-DNS + edge compute / regionalization"
           },
           "when": {
@@ -1053,7 +1051,7 @@
             "en": "Geo search / nearest"
           },
           "patterns": {
-            "ar": "Geohash / quadtree / S2",
+            "ar": "فهرسة جغرافية: Geohash / quadtree / S2",
             "en": "Geohash / quadtree / S2"
           },
           "when": {
@@ -1092,7 +1090,7 @@
             "en": "Need unique distributed IDs"
           },
           "patterns": {
-            "ar": "Snowflake / UUID / ticket server / Base62 counter",
+            "ar": "Snowflake / UUID / خادم تذاكر / عدّاد Base62",
             "en": "Snowflake / UUID / ticket server / Base62 counter"
           },
           "when": {
@@ -1124,7 +1122,7 @@
             "en": "Operation must happen once across instances"
           },
           "patterns": {
-            "ar": "Distributed lock (Redis/etcd) + fencing tokens",
+            "ar": "قفل موزّع (Redis/etcd) + fencing tokens",
             "en": "Distributed lock (Redis/etcd) + fencing tokens"
           },
           "when": {
@@ -1162,7 +1160,7 @@
             "en": "Need live updates to clients"
           },
           "patterns": {
-            "ar": "WebSockets / SSE / long polling / webhooks / pub-sub",
+            "ar": "تحديث فوري: WebSockets / SSE / long polling / webhooks / pub-sub",
             "en": "WebSockets / SSE / long polling / webhooks / pub-sub"
           },
           "when": {
@@ -1195,7 +1193,7 @@
             "en": "One message to many recipients"
           },
           "patterns": {
-            "ar": "Fan-out on write (push) vs read (pull) vs hybrid",
+            "ar": "Fan-out عند الكتابة (دفع) مقابل القراءة (سحب) مقابل هجين",
             "en": "Fan-out on write (push) vs read (pull) vs hybrid"
           },
           "when": {
@@ -1225,7 +1223,7 @@
             "en": "Need to know who is online"
           },
           "patterns": {
-            "ar": "Heartbeat + TTL presence",
+            "ar": "Heartbeat + حضور بـ TTL",
             "en": "Heartbeat + TTL presence"
           },
           "when": {
@@ -1265,7 +1263,7 @@
             "en": "Operation spans multiple services"
           },
           "patterns": {
-            "ar": "Saga / transactional outbox / idempotency keys / 2PC (rarely)",
+            "ar": "Saga / transactional outbox / مفاتيح idempotency / 2PC (نادراً)",
             "en": "Saga / transactional outbox / idempotency keys / 2PC (rarely)"
           },
           "when": {
@@ -1299,7 +1297,7 @@
             "en": "How to coordinate the saga"
           },
           "patterns": {
-            "ar": "Choreography vs orchestration",
+            "ar": "Choreography مقابل orchestration",
             "en": "Choreography vs orchestration"
           },
           "when": {
@@ -1329,7 +1327,7 @@
             "en": "DB commit and message publish must align"
           },
           "patterns": {
-            "ar": "Transactional outbox / inbox",
+            "ar": "Transactional outbox / inbox (صندوق الصادر/الوارد)",
             "en": "Transactional outbox / inbox"
           },
           "when": {
@@ -1359,7 +1357,7 @@
             "en": "Read and write models diverge a lot"
           },
           "patterns": {
-            "ar": "CQRS + optional Event Sourcing",
+            "ar": "CQRS + Event Sourcing اختياري",
             "en": "CQRS + optional Event Sourcing"
           },
           "when": {
@@ -1391,7 +1389,7 @@
             "en": "Services need to react without tight coupling"
           },
           "patterns": {
-            "ar": "Event-driven architecture + pub/sub",
+            "ar": "هندسة مبنية على الأحداث + pub/sub",
             "en": "Event-driven architecture + pub/sub"
           },
           "when": {
@@ -1421,7 +1419,7 @@
             "en": "Concurrent updates without central coordination"
           },
           "patterns": {
-            "ar": "Vector clocks / CRDTs",
+            "ar": "ساعات متجهة / CRDTs",
             "en": "Vector clocks / CRDTs"
           },
           "when": {
@@ -1460,7 +1458,7 @@
             "en": "Must choose C vs A under partition"
           },
           "patterns": {
-            "ar": "CAP / PACELC reasoning",
+            "ar": "استدلال CAP / PACELC",
             "en": "CAP / PACELC reasoning"
           },
           "when": {
@@ -1479,7 +1477,6 @@
             "consistency"
           ],
           "termIds": [
-            "sharding",
             "pacelc",
             "cap"
           ]
@@ -1491,7 +1488,7 @@
             "en": "Can the user tolerate stale data?"
           },
           "patterns": {
-            "ar": "Strong vs eventual consistency",
+            "ar": "اتساق قوي مقابل eventual",
             "en": "Strong vs eventual consistency"
           },
           "when": {
@@ -1531,7 +1528,7 @@
             "en": "Full-text search over large data"
           },
           "patterns": {
-            "ar": "Inverted index (+ analyzers)",
+            "ar": "فهرس مقلوب (+ analyzers)",
             "en": "Inverted index (+ analyzers)"
           },
           "when": {
@@ -1560,7 +1557,7 @@
             "en": "Need fast negative membership checks"
           },
           "patterns": {
-            "ar": "Bloom filter",
+            "ar": "مرشح Bloom",
             "en": "Bloom filter"
           },
           "when": {
@@ -1591,7 +1588,7 @@
             "en": "Cheap approximate counting/analytics"
           },
           "patterns": {
-            "ar": "HyperLogLog / Count-Min Sketch / stream processing",
+            "ar": "HyperLogLog / Count-Min Sketch / معالجة تدفق",
             "en": "HyperLogLog / Count-Min Sketch / stream processing"
           },
           "when": {
@@ -1622,7 +1619,7 @@
             "en": "Heavy queries repeat often"
           },
           "patterns": {
-            "ar": "Materialized views / denormalization",
+            "ar": "واجهات مادية / إزالة التطبيع",
             "en": "Materialized views / denormalization"
           },
           "when": {
@@ -1653,7 +1650,7 @@
             "en": "Processing large data volumes"
           },
           "patterns": {
-            "ar": "Batch (MapReduce) vs Stream (Lambda/Kappa)",
+            "ar": "دفعة (MapReduce) مقابل تدفق (Lambda/Kappa)",
             "en": "Batch (MapReduce) vs Stream (Lambda/Kappa)"
           },
           "when": {
@@ -1684,7 +1681,7 @@
             "en": "Query must fan out across shards"
           },
           "patterns": {
-            "ar": "Scatter-gather",
+            "ar": "توزيع وجمع (scatter-gather)",
             "en": "Scatter-gather"
           },
           "when": {
@@ -1725,7 +1722,7 @@
             "en": "Clients talk to many services directly"
           },
           "patterns": {
-            "ar": "API Gateway",
+            "ar": "بوابة API",
             "en": "API Gateway"
           },
           "when": {
@@ -1745,8 +1742,7 @@
           ],
           "termIds": [
             "api-gateway",
-            "rate-limiting",
-            "ttl"
+            "rate-limiting"
           ]
         },
         {
@@ -1756,7 +1752,7 @@
             "en": "Mobile and web need different APIs"
           },
           "patterns": {
-            "ar": "Backend for Frontend (BFF)",
+            "ar": "Backend for Frontend (BFF) — خلفية مخصّصة للواجهة",
             "en": "Backend for Frontend (BFF)"
           },
           "when": {
@@ -1785,7 +1781,7 @@
             "en": "Cross-cutting concerns between services"
           },
           "patterns": {
-            "ar": "Service mesh / sidecar / ambassador",
+            "ar": "شبكة خدمات / sidecar / ambassador",
             "en": "Service mesh / sidecar / ambassador"
           },
           "when": {
@@ -1815,7 +1811,7 @@
             "en": "Gradually migrate a legacy system"
           },
           "patterns": {
-            "ar": "Strangler fig",
+            "ar": "نمط Strangler fig",
             "en": "Strangler fig"
           },
           "when": {
@@ -1845,7 +1841,7 @@
             "en": "New domain talks to messy legacy"
           },
           "patterns": {
-            "ar": "Anti-corruption layer",
+            "ar": "طبقة Anti-corruption",
             "en": "Anti-corruption layer"
           },
           "when": {
@@ -1874,7 +1870,7 @@
             "en": "Bursty load and you do not want to manage servers"
           },
           "patterns": {
-            "ar": "Serverless functions",
+            "ar": "دوال Serverless",
             "en": "Serverless functions"
           },
           "when": {
@@ -1893,7 +1889,6 @@
             "architecture"
           ],
           "termIds": [
-            "lambda-architecture",
             "serverless"
           ]
         },
@@ -1904,7 +1899,7 @@
             "en": "Multiple customers on one system"
           },
           "patterns": {
-            "ar": "Multi-tenancy (pooled / siloed / hybrid)",
+            "ar": "تعدد مستأجرين (مجمّع / معزول / هجين)",
             "en": "Multi-tenancy (pooled / siloed / hybrid)"
           },
           "when": {
@@ -1934,7 +1929,7 @@
             "en": "Schema change without downtime"
           },
           "patterns": {
-            "ar": "Expand/contract migrations + feature flags",
+            "ar": "ترحيلات expand/contract + feature flags",
             "en": "Expand/contract migrations + feature flags"
           },
           "when": {
@@ -1973,7 +1968,7 @@
             "en": "Distribute requests across instances"
           },
           "patterns": {
-            "ar": "Round robin / least connections / consistent hash / L4 vs L7",
+            "ar": "Round robin / أقل اتصالات / consistent hash / L4 مقابل L7",
             "en": "Round robin / least connections / consistent hash / L4 vs L7"
           },
           "when": {
@@ -2004,7 +1999,7 @@
             "en": "Deploy with no downtime and fast rollback"
           },
           "patterns": {
-            "ar": "Blue-green deployment",
+            "ar": "نشر blue-green",
             "en": "Blue-green deployment"
           },
           "when": {
@@ -2023,8 +2018,7 @@
             "deploy"
           ],
           "termIds": [
-            "blue-green",
-            "cap"
+            "blue-green"
           ]
         },
         {
@@ -2034,7 +2028,7 @@
             "en": "Want to test a release on a small percentage"
           },
           "patterns": {
-            "ar": "Canary + feature flags",
+            "ar": "نشر Canary + feature flags",
             "en": "Canary + feature flags"
           },
           "when": {
@@ -2064,7 +2058,7 @@
             "en": "Decouple deploy from release"
           },
           "patterns": {
-            "ar": "Feature flags",
+            "ar": "أعلام الميزات (feature flags)",
             "en": "Feature flags"
           },
           "when": {
@@ -2102,7 +2096,7 @@
             "en": "Do not know if the system is healthy"
           },
           "patterns": {
-            "ar": "Metrics + logs + traces; RED/USE; SLOs/error budgets",
+            "ar": "Metrics + logs + traces؛ RED/USE؛ SLOs/ميزانيات خطأ",
             "en": "Metrics + logs + traces; RED/USE; SLOs/error budgets"
           },
           "when": {
@@ -2132,7 +2126,7 @@
             "en": "Membership/state without central coordinator"
           },
           "patterns": {
-            "ar": "Gossip protocol",
+            "ar": "بروتوكول Gossip",
             "en": "Gossip protocol"
           },
           "when": {
@@ -2170,7 +2164,7 @@
             "en": "Need to protect APIs and data"
           },
           "patterns": {
-            "ar": "Authn/authz + API gateway + encryption in transit/at rest",
+            "ar": "Authn/authz + API gateway + تشفير أثناء النقل/في الراحة",
             "en": "Authn/authz + API gateway + encryption in transit/at rest"
           },
           "when": {
@@ -2204,7 +2198,7 @@
     "items": [
       {
         "label": {
-          "ar": "L1 cache reference",
+          "ar": "مرجع كاش L1",
           "en": "L1 cache reference"
         },
         "value": {
@@ -2214,7 +2208,7 @@
       },
       {
         "label": {
-          "ar": "Main memory reference",
+          "ar": "مرجع الذاكرة الرئيسية",
           "en": "Main memory reference"
         },
         "value": {
@@ -2224,7 +2218,7 @@
       },
       {
         "label": {
-          "ar": "Round trip داخل datacenter",
+          "ar": "ذهاب وإياب داخل الـ datacenter",
           "en": "Round trip within datacenter"
         },
         "value": {
@@ -2234,7 +2228,7 @@
       },
       {
         "label": {
-          "ar": "SSD random read",
+          "ar": "قراءة عشوائية من SSD",
           "en": "SSD random read"
         },
         "value": {
@@ -2244,7 +2238,7 @@
       },
       {
         "label": {
-          "ar": "HDD seek",
+          "ar": "بحث HDD",
           "en": "HDD seek"
         },
         "value": {
@@ -2254,7 +2248,7 @@
       },
       {
         "label": {
-          "ar": "Send 1MB على الشبكة",
+          "ar": "إرسال 1MB على الشبكة",
           "en": "Send 1MB over network"
         },
         "value": {
@@ -2264,7 +2258,7 @@
       },
       {
         "label": {
-          "ar": "Disk read 1MB sequential",
+          "ar": "قراءة قرص متسلسلة 1MB",
           "en": "Disk read 1MB sequential"
         },
         "value": {
@@ -2274,7 +2268,7 @@
       },
       {
         "label": {
-          "ar": "Inter-region RTT",
+          "ar": "RTT بين المناطق",
           "en": "Inter-region RTT"
         },
         "value": {
@@ -2284,7 +2278,7 @@
       },
       {
         "label": {
-          "ar": "QPS rule of thumb",
+          "ar": "قاعدة تقريبية لـ QPS",
           "en": "QPS rule of thumb"
         },
         "value": {
@@ -2294,7 +2288,7 @@
       },
       {
         "label": {
-          "ar": "Storage units",
+          "ar": "وحدات التخزين",
           "en": "Storage units"
         },
         "value": {
@@ -2304,7 +2298,7 @@
       },
       {
         "label": {
-          "ar": "Cache hit هدف",
+          "ar": "هدف نسبة إصابة الكاش",
           "en": "Cache hit target"
         },
         "value": {
@@ -2314,7 +2308,7 @@
       },
       {
         "label": {
-          "ar": "Availability",
+          "ar": "التوفّر",
           "en": "Availability"
         },
         "value": {

@@ -22,7 +22,7 @@ export function TermLink({ termId, lang, children, onOpenTerm }: Props) {
       onMouseLeave={() => setOpen(false)}
     >
       <a
-        href={`#glossary-${termId}`}
+        href={`#/glossary/${termId}`}
         onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenTerm(termId); }}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}

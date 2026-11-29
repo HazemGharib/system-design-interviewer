@@ -1,7 +1,8 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { ChaosState, Lang } from '../types';
 import { CHAOS_INCIDENTS } from '../interactive/chaosData';
 import { t, localizedText } from '../i18n';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface Props {
   scenarioId: string;
@@ -34,7 +35,17 @@ export function ChaosToggle({ lang, enabled, onToggle }: { lang: Lang; enabled: 
 export function ChaosIncidentCard({ scenarioId, lang, currentStageId, state, onChange }: Props) {
   const incidents = CHAOS_INCIDENTS[scenarioId] || [];
   const active = state.activeIncidentId ? incidents.find(i => i.id === state.activeIncidentId) : null;
+  const response = active ? state.responses[active.id] : undefined;
   const [now, setNow] = useState(Date.now());
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const autoSubmitted = useRef<string | null>(null);
+
+  useBodyScrollLock(!!active);
 
   // Trigger next incident when reaching a stage
   useEffect(() => {
@@ -67,11 +78,39 @@ export function ChaosIncidentCard({ scenarioId, lang, currentStageId, state, onC
     return () => clearInterval(id);
   }, [state.deadline, state.activeIncidentId]);
 
-  if (!active) return null;
-  const response = state.responses[active.id];
-  if (!response) return null;
+  // Focus dialog (or answer field) when an incident opens
+  useEffect(() => {
+    if (!active) return;
+    autoSubmitted.current = null;
+    const tId = window.setTimeout(() => {
+      (textareaRef.current || dialogRef.current)?.focus();
+    }, 0);
+    return () => clearTimeout(tId);
+  }, [active?.id]);
 
-  const left = state.deadline ? Math.max(0, Math.ceil((state.deadline - now) / 1000)) : 0;
+  const left = active && state.deadline ? Math.max(0, Math.ceil((state.deadline - now) / 1000)) : 0;
+
+  // Auto-submit when the countdown hits 0:00
+  useEffect(() => {
+    if (!active || !response || response.revealed) return;
+    if (left > 0) return;
+    if (autoSubmitted.current === active.id) return;
+    autoSubmitted.current = active.id;
+    const s = stateRef.current;
+    const resp = s.responses[active.id];
+    if (!resp || resp.revealed) return;
+    onChangeRef.current({
+      ...s,
+      deadline: null,
+      responses: {
+        ...s.responses,
+        [active.id]: { ...resp, revealed: true, timedOut: true },
+      },
+    });
+  }, [left, active, response]);
+
+  if (!active || !response) return null;
+
   const timedOut = left === 0 && !response.revealed;
 
   const updateAnswer = (answer: string) => {
@@ -81,13 +120,16 @@ export function ChaosIncidentCard({ scenarioId, lang, currentStageId, state, onC
     });
   };
 
-  const submit = () => {
-    onChange({
-      ...state,
+  const submit = (forceTimedOut = false) => {
+    const s = stateRef.current;
+    const resp = s.responses[active.id];
+    if (!resp || resp.revealed) return;
+    onChangeRef.current({
+      ...s,
       deadline: null,
       responses: {
-        ...state.responses,
-        [active.id]: { ...response, revealed: true, timedOut: left === 0 },
+        ...s.responses,
+        [active.id]: { ...resp, revealed: true, timedOut: forceTimedOut || left === 0 },
       },
     });
   };
@@ -104,20 +146,52 @@ export function ChaosIncidentCard({ scenarioId, lang, currentStageId, state, onC
     });
   };
 
+  const onDialogKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab' || !dialogRef.current) return;
+    const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+    );
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(12,46,54,0.55)',
-      display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: 16,
-    }}>
-      <div style={{
-        width: '100%', maxWidth: 520, maxHeight: '90vh', overflow: 'auto',
-        background: 'var(--bg-elevated)', borderRadius: 20, padding: 20,
-        boxShadow: '0 20px 50px rgba(0,0,0,0.25)',
-      }}>
+    <div
+      style={{
+        position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(12,46,54,0.55)',
+        display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: 16,
+      }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && response.revealed) dismiss();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="chaos-incident-title"
+        tabIndex={-1}
+        onKeyDown={onDialogKeyDown}
+        style={{
+          width: '100%', maxWidth: 520, maxHeight: '90vh', overflow: 'auto',
+          background: 'var(--bg-elevated)', borderRadius: 20, padding: 20,
+          boxShadow: '0 20px 50px rgba(0,0,0,0.25)', outline: 'none',
+        }}
+      >
         <p style={{ margin: 0, fontSize: '0.75rem', fontWeight: 700, color: 'var(--warning)', letterSpacing: '0.04em' }}>
           {t('chaosIncident', lang)}
         </p>
-        <h3 style={{ margin: '8px 0 10px', fontSize: '1.15rem' }}>{localizedText(active.title, lang)}</h3>
+        <h3 id="chaos-incident-title" style={{ margin: '8px 0 10px', fontSize: '1.15rem' }}>
+          {localizedText(active.title, lang)}
+        </h3>
         <p style={{ margin: '0 0 14px', fontSize: '0.9375rem', lineHeight: 1.6, color: 'var(--text-secondary)' }}>
           {localizedText(active.description, lang)}
         </p>
@@ -129,6 +203,7 @@ export function ChaosIncidentCard({ scenarioId, lang, currentStageId, state, onC
               {timedOut ? ` — ${t('chaosTimedOut', lang)}` : ''}
             </p>
             <textarea
+              ref={textareaRef}
               value={response.answer}
               onChange={e => updateAnswer(e.target.value)}
               placeholder={t('chaosRespond', lang)}
@@ -139,7 +214,7 @@ export function ChaosIncidentCard({ scenarioId, lang, currentStageId, state, onC
                 color: 'var(--text-primary)', fontSize: '1rem', lineHeight: 1.6, marginBottom: 12,
               }}
             />
-            <button type="button" onClick={submit} style={primaryBtn}>{t('chaosSubmit', lang)}</button>
+            <button type="button" onClick={() => submit(false)} style={primaryBtn}>{t('chaosSubmit', lang)}</button>
           </>
         )}
 

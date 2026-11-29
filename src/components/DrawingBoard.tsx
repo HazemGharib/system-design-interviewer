@@ -18,6 +18,7 @@ import type {
 import { DrawingPaletteDesktop, DrawingPaletteMobile } from './DrawingPalette';
 import { paletteColor, paletteIconUrl, paletteLabel, paletteShort } from '../interactive/palette';
 import { DRAWING_EXPECTATIONS } from '../interactive/drawingData';
+import { scoreDrawingAgainstExpected } from '../interactive/drawingScore';
 import {
   GAP,
   HANDLE,
@@ -42,6 +43,7 @@ import {
   uid,
   type ResizeHandle,
 } from '../interactive/drawingGeom';
+import { applyDrawingDelete } from '../interactive/drawingDelete';
 import { applyContainerMoveDelta, collectContainerMoveMembers } from '../interactive/drawingMove';
 import {
   boardIsEmpty,
@@ -125,6 +127,10 @@ export function DrawingBoard({ scenarioId, lang, state, onChange }: Props) {
   const longPress = useRef<number | null>(null);
   /** Live sizes during resize so we don't fight React state lag. */
   const liveSizes = useRef<Record<string, { w: number; h: number }>>({});
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   const expected = DRAWING_EXPECTATIONS[scenarioId];
   const rtl = lang === 'ar';
@@ -140,35 +146,35 @@ export function DrawingBoard({ scenarioId, lang, state, onChange }: Props) {
     return () => mq.removeEventListener?.('change', apply);
   }, []);
 
-  const commit = useCallback(
-    (partial: Partial<DrawingState>, pushHistory = true) => {
-      if (pushHistory) {
-        history.current.push(cloneDrawingSlice(state));
-        if (history.current.length > 60) history.current.shift();
-        future.current = [];
-      }
-      onChange({
-        ...state,
-        ...partial,
-        containers: partial.containers ?? state.containers ?? [],
-        compared: false,
-      });
-    },
-    [onChange, state],
-  );
+  const commit = useCallback((partial: Partial<DrawingState>, pushHistory = true) => {
+    const current = stateRef.current;
+    if (pushHistory) {
+      history.current.push(cloneDrawingSlice(current));
+      if (history.current.length > 60) history.current.shift();
+      future.current = [];
+    }
+    onChangeRef.current({
+      ...current,
+      ...partial,
+      containers: partial.containers ?? current.containers ?? [],
+      compared: false,
+    });
+  }, []);
 
-  const undo = () => {
+  const undo = useCallback(() => {
     const prev = history.current.pop();
     if (!prev) return;
-    future.current.push(cloneDrawingSlice(state));
-    onChange({ ...state, ...prev, compared: false });
-  };
-  const redo = () => {
+    const current = stateRef.current;
+    future.current.push(cloneDrawingSlice(current));
+    onChangeRef.current({ ...current, ...prev, compared: false });
+  }, []);
+  const redo = useCallback(() => {
     const next = future.current.pop();
     if (!next) return;
-    history.current.push(cloneDrawingSlice(state));
-    onChange({ ...state, ...next, compared: false });
-  };
+    const current = stateRef.current;
+    history.current.push(cloneDrawingSlice(current));
+    onChangeRef.current({ ...current, ...next, compared: false });
+  }, []);
 
   const toWorld = (clientX: number, clientY: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -213,22 +219,8 @@ export function DrawingBoard({ scenarioId, lang, state, onChange }: Props) {
 
   const deleteSelection = () => {
     if (!sel) return;
-    if (sel.kind === 'edge') {
-      commit({ edges: state.edges.filter(e => e.id !== sel.id) });
-    } else if (sel.kind === 'block') {
-      commit({
-        blocks: state.blocks.filter(b => b.id !== sel.id),
-        edges: state.edges.filter(e => e.from !== sel.id && e.to !== sel.id),
-      });
-    } else if (sel.kind === 'container') {
-      commit({
-        containers: containers
-          .filter(c => c.id !== sel.id)
-          .map(c => (c.parentId === sel.id ? { ...c, parentId: null } : c)),
-        blocks: state.blocks.map(b => (b.parentId === sel.id ? { ...b, parentId: null } : b)),
-        edges: state.edges.filter(e => e.from !== sel.id && e.to !== sel.id),
-      });
-    }
+    const current = stateRef.current;
+    commit(applyDrawingDelete(current, sel));
     setSel(null);
   };
 
@@ -390,10 +382,7 @@ export function DrawingBoard({ scenarioId, lang, state, onChange }: Props) {
       const sz = blockSize(block, lang);
       if (pointInRect(world.x, world.y, { x: block.x, y: block.y, w: sz.w, h: sz.h })) {
         if (tool === 'delete') {
-          commit({
-            blocks: state.blocks.filter(b => b.id !== block.id),
-            edges: state.edges.filter(ed => ed.from !== block.id && ed.to !== block.id),
-          });
+          commit(applyDrawingDelete(stateRef.current, { kind: 'block', id: block.id }));
           setSel(null);
           return;
         }
@@ -426,11 +415,7 @@ export function DrawingBoard({ scenarioId, lang, state, onChange }: Props) {
     for (const c of [...containers].sort((a, b) => a.w * a.h - b.w * b.h)) {
       if (pointInRect(world.x, world.y, c)) {
         if (tool === 'delete') {
-          commit({
-            containers: containers.filter(x => x.id !== c.id),
-            blocks: state.blocks.map(b => (b.parentId === c.id ? { ...b, parentId: null } : b)),
-            edges: state.edges.filter(ed => ed.from !== c.id && ed.to !== c.id),
-          });
+          commit(applyDrawingDelete(stateRef.current, { kind: 'container', id: c.id }));
           setSel(null);
           return;
         }
@@ -671,31 +656,18 @@ export function DrawingBoard({ scenarioId, lang, state, onChange }: Props) {
 
   const compare = useCallback(() => {
     if (!expected) return;
-    const present = new Set(state.blocks.map(b => b.type));
-    const matchedComponents = expected.components.filter(c => present.has(c));
-    const missedComponents = expected.components.filter(c => !present.has(c));
-    const edgeKey = (from: ComponentType, to: ComponentType) => `${from}->${to}`;
-    const userEdges = new Set<string>();
-    for (const e of state.edges) {
-      const a = state.blocks.find(b => b.id === e.from);
-      const b = state.blocks.find(b => b.id === e.to);
-      if (a && b) userEdges.add(edgeKey(a.type, b.type));
-    }
-    const matchedEdges = expected.edges.filter(e => userEdges.has(edgeKey(e.from, e.to))).map(e => edgeKey(e.from, e.to));
-    const missedEdges = expected.edges.filter(e => !userEdges.has(edgeKey(e.from, e.to))).map(e => edgeKey(e.from, e.to));
-    const compScore = expected.components.length ? matchedComponents.length / expected.components.length : 0;
-    const edgeScore = expected.edges.length ? matchedEdges.length / expected.edges.length : 0;
-    const score = Math.round((compScore * 0.6 + edgeScore * 0.4) * 100) / 100;
-    onChange({
-      ...state,
+    const current = stateRef.current;
+    const result = scoreDrawingAgainstExpected(current.blocks, current.edges, expected);
+    onChangeRef.current({
+      ...current,
       compared: true,
-      matchedComponents,
-      missedComponents,
-      matchedEdges,
-      missedEdges,
-      score,
+      matchedComponents: result.matchedComponents,
+      missedComponents: result.missedComponents,
+      matchedEdges: result.matchedEdges,
+      missedEdges: result.missedEdges,
+      score: result.score,
     });
-  }, [expected, onChange, state]);
+  }, [expected]);
 
   const selectedEdge = sel?.kind === 'edge' ? state.edges.find(e => e.id === sel.id) : null;
   const sortedContainers = useMemo(
@@ -952,7 +924,7 @@ export function DrawingBoard({ scenarioId, lang, state, onChange }: Props) {
                           ev.preventDefault();
                           clearWindowSelection();
                           if (tool === 'delete') {
-                            commit({ edges: state.edges.filter(ed => ed.id !== edge.id) });
+                            commit(applyDrawingDelete(stateRef.current, { kind: 'edge', id: edge.id }));
                             setSel(null);
                             return;
                           }

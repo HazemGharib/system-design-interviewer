@@ -223,6 +223,8 @@ export interface SavedScenarioState {
 }
 
 export interface GlobalState {
+  /** localStorage schema version (sysdesign-interview-v5 key). */
+  version: number;
   lang: Lang;
   currentScenario: string | null;
   scenarios: Record<string, SavedScenarioState>;

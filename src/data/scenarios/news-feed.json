@@ -33,8 +33,8 @@
     },
     {
       "label": {
-        "ar": "متوسط المتابَعين",
-        "en": "Avg followees"
+        "ar": "متوسط المتابعين",
+        "en": "Avg followers"
       },
       "value": {
         "ar": "200",
@@ -91,8 +91,8 @@
       "items": [
         {
           "text": {
-            "ar": "سألت عن DAU، متوسط المتابَعين، وposts/user/day",
-            "en": "Asked about DAU, avg followees, and posts/user/day"
+            "ar": "سألت عن DAU، متوسط المتابعين، وposts/user/day",
+            "en": "Asked about DAU, avg followers, and posts/user/day"
           },
           "detail": {
             "ar": {

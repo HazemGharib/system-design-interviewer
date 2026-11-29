@@ -9,7 +9,7 @@
     "en": "Design a distributed rate limiting service for an API gateway"
   },
   "difficulty": {
-    "ar": "متوسط soft",
+    "ar": "سهل",
     "en": "Easy"
   },
   "estimatedTime": {
@@ -723,23 +723,23 @@
       "items": [
         {
           "text": {
-            "ar": "Redis memory: ~key_count × 200B؛ 50M active keys ≈ 10GB → cluster cost",
-            "en": "Redis memory: ~key_count × 200B; 50M active keys ≈ 10GB → cluster cost"
+            "ar": "Redis memory: keys × bytes × replicaFactor؛ 50M × 200B × 2 ≈ 20GB (يشمل الـ replicas)",
+            "en": "Redis memory: keys × bytes × replicaFactor; 50M × 200B × 2 ≈ 20GB (includes replicas)"
           },
           "detail": {
             "ar": {
-              "why": "Memory هو غالب تكلفة الـ limiter.",
-              "how": "Estimate cardinality = active identities × windows. Add replica factor.",
-              "tradeoffs": "Sliding ZSET أغلى من counter بسيط.",
-              "examples": "r6g.xlarge multi-AZ ElastiCache.",
-              "mistakes": "خطأ: تنسى replicas وsnapshots في الـ bill."
+              "why": "Memory هو غالب تكلفة الـ limiter — نفس معادلة الـ capacity calculator.",
+              "how": "activeKeys × bytesPerKey × replicaFactor ÷ 1e9. الـ replicaFactor بيشمل نسخ HA (مش primary لوحده).",
+              "tradeoffs": "Sliding ZSET أغلى من counter بسيط؛ أكتر replicas = أعلى bill.",
+              "examples": "50M × 200B = 10GB primary؛ × replicaFactor 2 = 20GB إجمالي (r6g.xlarge multi-AZ).",
+              "mistakes": "خطأ: تنسى replicas وsnapshots في الـ bill، أو تقارن 10GB primary بـ 20GB شامل النسخ من غير توضيح."
             },
             "en": {
-              "why": "Memory is usually the limiter's dominant cost.",
-              "how": "Estimate cardinality = active identities × windows. Add replica factor.",
-              "tradeoffs": "Sliding ZSET costs more than a simple counter.",
-              "examples": "r6g.xlarge multi-AZ ElastiCache.",
-              "mistakes": "Mistake: forgetting replicas and snapshots in the bill."
+              "why": "Memory is usually the limiter's dominant cost — same formula as the capacity calculator.",
+              "how": "activeKeys × bytesPerKey × replicaFactor ÷ 1e9. replicaFactor includes HA copies (not primary alone).",
+              "tradeoffs": "Sliding ZSET costs more than a simple counter; more replicas raise the bill.",
+              "examples": "50M × 200B = 10GB primary; × replicaFactor 2 = 20GB total (r6g.xlarge multi-AZ).",
+              "mistakes": "Mistake: forgetting replicas/snapshots in the bill, or comparing 10GB primary to 20GB with replicas without saying so."
             }
           }
         },
@@ -1478,6 +1478,14 @@
         }
       },
       {
+        "from": "api",
+        "to": "monitoring",
+        "label": {
+          "ar": "metrics / alerts",
+          "en": "metrics / alerts"
+        }
+      },
+      {
         "from": "cache",
         "to": "db",
         "label": {
@@ -1764,19 +1772,19 @@
         {
           "id": "f2",
           "caption": {
-            "ar": "Circuit breaker يتفتح حسب السياسة",
-            "en": "Circuit breaker opens according to policy"
+            "ar": "Circuit breaker يتفتح حسب السياسة — يبلّغ monitoring",
+            "en": "Circuit breaker opens according to policy — signals monitoring"
           },
           "nodes": [
             "api",
             "monitoring"
           ],
           "edgeKeys": [
-            "api->queue"
+            "api->monitoring"
           ],
           "packet": {
             "from": "api",
-            "to": "queue"
+            "to": "monitoring"
           }
         },
         {

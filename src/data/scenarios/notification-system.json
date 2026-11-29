@@ -1159,6 +1159,34 @@
         "practice": true
       },
       {
+        "id": "pushDay",
+        "label": {
+          "ar": "Push/يوم",
+          "en": "Push/day"
+        },
+        "unit": {
+          "ar": "إشعار",
+          "en": "notes"
+        },
+        "format": "count",
+        "expr": "notifDay * pushPct / 100",
+        "display": [
+          {
+            "var": "notifDay"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "pushPct"
+          },
+          {
+            "text": "%"
+          }
+        ],
+        "practice": true
+      },
+      {
         "id": "smsCostDay",
         "label": {
           "ar": "تكلفة SMS/يوم",
@@ -1227,8 +1255,8 @@
         "en": "1) QPS = notifications/day ÷ 86400; peak × factor."
       },
       {
-        "ar": "2) SMS volume = day × sms%. Cost = volume × cents.",
-        "en": "2) SMS volume = day × sms%. Cost = volume × cents."
+        "ar": "2) SMS = day × sms%؛ Push = day × push%. SMS cost = volume × cents.",
+        "en": "2) SMS = day × sms%; Push = day × push%. SMS cost = volume × cents."
       },
       {
         "ar": "3) Dedupe storage ≈ daily × retention days × bytes.",
@@ -1355,10 +1383,10 @@
         "ar": "Push-first + SMS fallback",
         "en": "Push-first + SMS fallback"
       },
-      "expected": "B",
+      "expected": "either",
       "expectedNote": {
-        "ar": "Push-first يوفّر فلوس لو الـ reach كويس.",
-        "en": "Push-first saves money when reach is good."
+        "ar": "OTP حرج: SMS أضمن للـ reach؛ الاتنين مقبولين لو في fallback واضح.",
+        "en": "OTP is critical: SMS is safer for reach; either is fine with a clear fallback."
       },
       "prosA": {
         "ar": "Reach عالي",
@@ -1377,8 +1405,8 @@
         "en": "Lower reach and more complexity"
       },
       "whenOtherWins": {
-        "ar": "SMS لو جمهور بدون apps أو تنظيم صارم.",
-        "en": "SMS if the audience lacks apps or regulation is strict."
+        "ar": "Push-first يوفّر فلوس لو معظم اليوزرز عندهم app وreach كويس، مع SMS fallback فوري.",
+        "en": "Push-first saves money when most users have the app and reach is good, with immediate SMS fallback."
       }
     }
   ],

@@ -1109,23 +1109,23 @@
         },
         {
           "text": {
-            "ar": "Bandwidth: 50B messages × 1KB × 2 (send+receive) = 100TB/day = ~$900K/month",
-            "en": "Bandwidth: 50B messages × 1KB × 2 (send+receive) = 100TB/day = ~$900K/month"
+            "ar": "Bandwidth: 50B messages × 1KB × 2 (send+receive) = 100TB/day = ~$270K/month بدون CDN",
+            "en": "Bandwidth: 50B messages × 1KB × 2 (send+receive) = 100TB/day = ~$270K/month without CDN"
           },
           "detail": {
             "ar": {
-              "why": "Egress bandwidth is expensive. $0.09/GB.",
-              "how": "100TB/day × 30 days × $0.09 = $270K. With CDN: ~$900K.",
-              "tradeoffs": "CloudFront/CDN: cheaper egress. Direct: simpler.",
-              "examples": "AWS egress after CDN: ~$0.085/GB. Still major cost.",
-              "mistakes": "خطأ شائع: underestimate bandwidth cost، biggest surprise."
+              "why": "Egress bandwidth غالي. $0.09/GB من الـ origin.",
+              "how": "100 TB/day × 30 × 1000 GB/TB × $0.09 ≈ $270K/month بدون CDN. مع CDN (أسعار egress أرخص ~$0.02–0.085/GB) التكلفة أقل — غالبًا ~$60–150K/month.",
+              "tradeoffs": "CloudFront/CDN: egress أرخص. Direct: أبسط.",
+              "examples": "AWS CloudFront ~$0.085/GB أو أقل عند volume عالي. أرخص من origin egress.",
+              "mistakes": "خطأ شائع: تنسى تحويل TB→GB (×1000)، أو تفترض إن الـ CDN أغلى من الـ origin."
             },
             "en": {
-              "why": "Egress bandwidth is expensive. $0.09/GB.",
-              "how": "100TB/day × 30 days × $0.09 = $270K. With CDN: ~$900K.",
+              "why": "Egress bandwidth is expensive. $0.09/GB from origin.",
+              "how": "100 TB/day × 30 × 1000 GB/TB × $0.09 ≈ $270K/month without CDN. With CDN (cheaper egress ~$0.02–0.085/GB) cost is lower — often ~$60–150K/month.",
               "tradeoffs": "CloudFront/CDN: cheaper egress. Direct: simpler.",
-              "examples": "AWS egress after CDN: ~$0.085/GB. Still major cost.",
-              "mistakes": "Common mistake: Underestimate bandwidth cost, biggest surprise."
+              "examples": "AWS CloudFront ~$0.085/GB or less at high volume. Cheaper than origin egress.",
+              "mistakes": "Common mistake: Forgetting TB→GB (×1000), or assuming CDN is more expensive than origin."
             }
           }
         }
@@ -2112,8 +2112,8 @@
         {
           "id": "w5",
           "caption": {
-            "ar": "Delivery للـ online عبر WS",
-            "en": "Deliver to online via WS"
+            "ar": "Persist الرسالة في الـ DB عبر الـ queue",
+            "en": "Persist the message to the DB via the queue"
           },
           "nodes": [
             "queue",
@@ -2125,6 +2125,24 @@
           "packet": {
             "from": "queue",
             "to": "db"
+          }
+        },
+        {
+          "id": "w6",
+          "caption": {
+            "ar": "Delivery للـ online عبر WS",
+            "en": "Deliver to online via WS"
+          },
+          "nodes": [
+            "router",
+            "websocket"
+          ],
+          "edgeKeys": [
+            "router->websocket"
+          ],
+          "packet": {
+            "from": "router",
+            "to": "websocket"
           }
         }
       ]

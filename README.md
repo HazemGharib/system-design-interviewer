@@ -1,6 +1,6 @@
 # System Design Interview Trainer (PWA)
 
-Practice system design interviews offline: 3 scenarios, Senior/Staff levels, Arabic (Egyptian RTL) ↔ English, interactive drawing board, capacity calculator, chaos mode, trade-off cards, radar report, pattern cheat sheet, and a bilingual glossary.
+Practice system design interviews offline: 9 scenarios, Senior/Staff levels, Arabic (Egyptian RTL) ↔ English, interactive drawing board, capacity calculator, chaos mode, trade-off cards, radar report, pattern cheat sheet, and a bilingual glossary.
 
 ## Run locally
 
@@ -23,7 +23,16 @@ Content is JSON under `src/data/` — see [CONTENT.md](./CONTENT.md) for how to 
 
 ## Features
 
-- **Scenarios**: Image Upload, URL Shortener, Chat/Messaging
+- **Scenarios** (9):
+  - Image Upload Service
+  - URL Shortener Service
+  - Chat & Messaging System
+  - Rate Limiter System
+  - News Feed System
+  - Notification System
+  - Typeahead / Autocomplete
+  - Payment System
+  - Ride-Sharing System
 - **Levels**: Senior + optional Staff questions
 - **i18n**: Full AR/EN with RTL/LTR
 - **Drawing board**: drag components, connect edges, compare to proposed design

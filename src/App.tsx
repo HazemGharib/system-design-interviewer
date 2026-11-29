@@ -1,27 +1,32 @@
-import { useEffect, useMemo, useState, useCallback, type ReactNode, type ChangeEvent, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback, type ReactNode, type ChangeEvent, type CSSProperties } from 'react';
 import type { Lang, Level, Scenario, Stage, SavedScenarioState, GlobalState, ChecklistItem } from './types';
 import { SCENARIOS, getScenarioById } from './scenarios';
 import { t, localizedText } from './i18n';
-import { DrawingBoard } from './components/DrawingBoard';
-import { SolutionWalkthrough } from './components/SolutionWalkthrough';
-import { CapacityCalculator } from './components/CapacityCalculator';
 import { ChaosToggle, ChaosIncidentCard } from './components/ChaosMode';
-import { TradeoffCards } from './components/TradeoffCards';
-import { RadarChart } from './components/RadarChart';
-import { CheatSheet } from './components/CheatSheet';
-import { Glossary } from './components/Glossary';
 import { LinkedText } from './components/TermLink';
 import { GLOSSARY } from './content/loadContent';
-import { emptyDrawing } from './interactive/drawingData';
-import { emptyCapacity } from './interactive/capacityData';
-import { emptyChaos } from './interactive/chaosData';
-import { emptyTradeoffs } from './interactive/tradeoffData';
 import { computeRadarScores, overallFromRadar } from './interactive/radar';
+import {
+  TOTAL_SECONDS,
+  getDefaultScenarioState,
+  normalizeScenarioState,
+  readGlobalState,
+  saveGlobalState,
+} from './interactive/storage';
+
+const DrawingBoard = lazy(() => import('./components/DrawingBoard').then(m => ({ default: m.DrawingBoard })));
+const SolutionWalkthrough = lazy(() => import('./components/SolutionWalkthrough').then(m => ({ default: m.SolutionWalkthrough })));
+const CapacityCalculator = lazy(() => import('./components/CapacityCalculator').then(m => ({ default: m.CapacityCalculator })));
+const TradeoffCards = lazy(() => import('./components/TradeoffCards').then(m => ({ default: m.TradeoffCards })));
+const RadarChart = lazy(() => import('./components/RadarChart').then(m => ({ default: m.RadarChart })));
+const CheatSheet = lazy(() => import('./components/CheatSheet').then(m => ({ default: m.CheatSheet })));
+const Glossary = lazy(() => import('./components/Glossary').then(m => ({ default: m.Glossary })));
 
 const ALL_TERM_IDS = GLOSSARY.terms.map(term => term.id);
 
-const TOTAL_SECONDS = 45 * 60;
-const STORAGE_KEY = 'sysdesign-interview-v5';
+function LazyFallback() {
+  return <div style={{ padding: 24, color: 'var(--text-secondary)', fontSize: '0.875rem' }}>…</div>;
+}
 
 type AppRoute =
   | { name: 'home' }
@@ -34,89 +39,6 @@ function parseHash(): AppRoute {
   const gloss = hash.match(/^#\/glossary(?:\/([^/?#]+))?$/);
   if (gloss) return { name: 'glossary', termId: gloss[1] ? decodeURIComponent(gloss[1]) : undefined };
   return { name: 'home' };
-}
-
-function getDefaultScenarioState(scenario: Scenario, level: Level, chaosEnabled = false): SavedScenarioState {
-  const ticks: Record<string, boolean[]> = {};
-  const expanded: Record<string, Record<number, boolean>> = {};
-  for (const stage of scenario.stages) {
-    if (level === 'senior' && stage.level === 'staff') continue;
-    ticks[stage.id] = stage.items.map(() => false);
-    expanded[stage.id] = {};
-  }
-  return {
-    answers: {},
-    ticks,
-    revealed: {},
-    expanded,
-    view: scenario.stages.filter(s => level === 'staff' || s.level === 'senior')[0]?.id || '',
-    remaining: TOTAL_SECONDS,
-    running: false,
-    deadline: null,
-    level,
-    drawing: emptyDrawing(),
-    capacity: emptyCapacity(scenario.id),
-    chaos: emptyChaos(chaosEnabled),
-    tradeoffs: emptyTradeoffs(scenario.id),
-    history: [],
-  };
-}
-
-function normalizeScenarioState(scenario: Scenario, raw: Partial<SavedScenarioState> | undefined, level: Level = 'senior'): SavedScenarioState {
-  const base = getDefaultScenarioState(scenario, raw?.level || level, raw?.chaos?.enabled);
-  if (!raw) return base;
-  return {
-    ...base,
-    ...raw,
-    drawing: {
-      ...base.drawing,
-      ...(raw.drawing || {}),
-      blocks: raw.drawing?.blocks || base.drawing.blocks,
-      containers: raw.drawing?.containers || base.drawing.containers || [],
-      edges: raw.drawing?.edges || base.drawing.edges,
-    },
-    capacity: {
-      ...base.capacity,
-      ...(raw.capacity || {}),
-      variables: {
-        ...base.capacity.variables,
-        ...(raw.capacity?.helpers || {}),
-        ...(raw.capacity?.variables || {}),
-      },
-      values: { ...base.capacity.values, ...(raw.capacity?.values || {}) },
-      results: raw.capacity?.results || {},
-      checked: !!raw.capacity?.checked,
-      autoChecked: !!raw.capacity?.autoChecked,
-      autoResults: raw.capacity?.autoResults || {},
-    },
-    chaos: { ...base.chaos, ...(raw.chaos || {}), responses: raw.chaos?.responses || {}, triggered: raw.chaos?.triggered || [] },
-    tradeoffs: { answers: { ...base.tradeoffs.answers, ...(raw.tradeoffs?.answers || {}) } },
-    history: raw.history || [],
-  };
-}
-
-function readGlobalState(): GlobalState {
-  try {
-    if (typeof localStorage === 'undefined') return { lang: 'ar', currentScenario: null, scenarios: {} };
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { lang: 'ar', currentScenario: null, scenarios: {} };
-    const parsed = JSON.parse(raw);
-    return {
-      lang: parsed.lang === 'en' ? 'en' : 'ar',
-      currentScenario: parsed.currentScenario ?? null,
-      scenarios: parsed.scenarios ?? {},
-    };
-  } catch {
-    return { lang: 'ar', currentScenario: null, scenarios: {} };
-  }
-}
-
-function saveGlobalState(state: GlobalState) {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    }
-  } catch { /* ignore */ }
 }
 
 function getFilteredStages(scenario: Scenario, level: Level): Stage[] {
@@ -171,8 +93,8 @@ function Button({ label, onClick, variant, disabled, fullWidth, small }: {
         opacity: disabled ? 0.55 : 1,
         transition: 'all 0.15s ease',
         width: fullWidth ? '100%' : 'auto',
-        background: isPrimary && !disabled ? 'var(--accent)' : 'var(--bg-subtle)',
-        color: disabled ? 'var(--text-secondary)' : isPrimary ? '#fff' : 'var(--text-primary)',
+        background: isPrimary && !disabled ? 'var(--btn-primary-bg)' : 'var(--bg-subtle)',
+        color: disabled ? 'var(--text-secondary)' : isPrimary ? 'var(--btn-primary-fg)' : 'var(--text-primary)',
         touchAction: 'manipulation',
       }}
       onClick={onClick}
@@ -255,18 +177,18 @@ function Hero({ lang, onOpenCheatsheet, onOpenGlossary }: { lang: Lang; onOpenCh
     }}>
       <div style={{ position: 'absolute', width: 200, height: 200, borderRadius: 9999, background: 'rgba(255,255,255,0.08)', top: -80, left: lang === 'ar' ? undefined : -40, right: lang === 'ar' ? -40 : undefined }} />
       <p style={{ fontSize: '0.75rem', letterSpacing: '0.04em', color: 'rgba(246,241,232,0.86)', margin: '0 0 10px' }}>{t('appTagline', lang)}</p>
-      <h1 style={{ fontSize: 'clamp(1.5rem, 6vw, 2rem)', fontWeight: 600, color: '#F6F1E8', margin: '0 0 14px' }}>System Design</h1>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 6vw, 2rem)', fontWeight: 600, color: '#F6F1E8', margin: '0 0 14px' }}>{t('appShortTitle', lang)}</h1>
       <div style={{ width: 48, height: 3, borderRadius: 99, background: 'var(--color-gold)', marginBottom: 16 }} />
       <p style={{ fontSize: '1rem', lineHeight: 1.6, color: 'rgba(246,241,232,0.86)', margin: '0 0 14px' }}>{t('appDescription', lang)}</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {onOpenCheatsheet && (
           <button type="button" onClick={onOpenCheatsheet} style={linkBtn}>
-            {lang === 'ar' ? 'مرجع الأنماط' : 'Cheat Sheet'}
+            {t('cheatsheet', lang)}
           </button>
         )}
         {onOpenGlossary && (
           <button type="button" onClick={onOpenGlossary} style={linkBtn}>
-            {lang === 'ar' ? 'القاموس' : 'Glossary'}
+            {t('glossary', lang)}
           </button>
         )}
       </div>
@@ -308,8 +230,8 @@ function LevelToggle({ level, onChange, lang }: { level: Level; onChange: (l: Le
         onClick={() => onChange('senior')}
         style={{
           padding: '6px 12px', fontSize: '0.8125rem', borderRadius: 'var(--radius-md)', border: 'none',
-          background: level === 'senior' ? 'var(--accent)' : 'var(--bg-subtle)',
-          color: level === 'senior' ? '#fff' : 'var(--text-primary)', cursor: 'pointer',
+          background: level === 'senior' ? 'var(--btn-primary-bg)' : 'var(--bg-subtle)',
+          color: level === 'senior' ? 'var(--btn-primary-fg)' : 'var(--text-primary)', cursor: 'pointer',
         }}
       >
         {t('senior', lang)}
@@ -318,8 +240,8 @@ function LevelToggle({ level, onChange, lang }: { level: Level; onChange: (l: Le
         onClick={() => onChange('staff')}
         style={{
           padding: '6px 12px', fontSize: '0.8125rem', borderRadius: 'var(--radius-md)', border: 'none',
-          background: level === 'staff' ? 'var(--accent)' : 'var(--bg-subtle)',
-          color: level === 'staff' ? '#fff' : 'var(--text-primary)', cursor: 'pointer',
+          background: level === 'staff' ? 'var(--btn-primary-bg)' : 'var(--bg-subtle)',
+          color: level === 'staff' ? 'var(--btn-primary-fg)' : 'var(--text-primary)', cursor: 'pointer',
         }}
       >
         {t('staff', lang)}
@@ -767,19 +689,29 @@ export default function App() {
     updateScenarioState(newState);
   };
 
-  // Timer effect
+  // Timer: derive remaining from deadline for UI; persist at most once per second (or on expiry).
+  const [timerNow, setTimerNow] = useState(() => Date.now());
+  const lastPersistedRemaining = useRef<number | null>(null);
+  useEffect(() => {
+    if (!scenarioState?.running || scenarioState.deadline == null) {
+      lastPersistedRemaining.current = null;
+      return;
+    }
+    const id = setInterval(() => setTimerNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [scenarioState?.running, scenarioState?.deadline]);
+
   useEffect(() => {
     if (!scenarioState?.running || scenarioState.deadline == null) return;
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((scenarioState.deadline! - Date.now()) / 1000));
-      if (left !== scenarioState.remaining) {
-        updateScenarioState({ remaining: left, running: left > 0, deadline: left > 0 ? scenarioState.deadline : null });
-      }
-    };
-    tick();
-    const id = setInterval(tick, 250);
-    return () => clearInterval(id);
-  }, [scenarioState?.running, scenarioState?.deadline, scenarioState?.remaining, updateScenarioState]);
+    const left = Math.max(0, Math.ceil((scenarioState.deadline - timerNow) / 1000));
+    if (lastPersistedRemaining.current === left) return;
+    lastPersistedRemaining.current = left;
+    updateScenarioState({
+      remaining: left,
+      running: left > 0,
+      deadline: left > 0 ? scenarioState.deadline : null,
+    });
+  }, [timerNow, scenarioState?.running, scenarioState?.deadline, updateScenarioState]);
 
   // Set document lang/dir on mount
   useEffect(() => {
@@ -807,26 +739,30 @@ export default function App() {
 
   if (route.name === 'cheatsheet') {
     return (
-      <CheatSheet
-        lang={lang}
-        onBack={goBackFromContent}
-        onToggleLang={toggleLang}
-        onOpenTerm={(id) => openGlossary(id)}
-        onOpenGlossary={() => openGlossary()}
-      />
+      <Suspense fallback={<LazyFallback />}>
+        <CheatSheet
+          lang={lang}
+          onBack={goBackFromContent}
+          onToggleLang={toggleLang}
+          onOpenTerm={(id) => openGlossary(id)}
+          onOpenGlossary={() => openGlossary()}
+        />
+      </Suspense>
     );
   }
 
   if (route.name === 'glossary') {
     return (
-      <Glossary
-        lang={lang}
-        termId={route.termId}
-        onBack={goBackFromContent}
-        onToggleLang={toggleLang}
-        onOpenTerm={(id) => openGlossary(id)}
-        onOpenCheatsheet={openCheatsheet}
-      />
+      <Suspense fallback={<LazyFallback />}>
+        <Glossary
+          lang={lang}
+          termId={route.termId}
+          onBack={goBackFromContent}
+          onToggleLang={toggleLang}
+          onOpenTerm={(id) => openGlossary(id)}
+          onOpenCheatsheet={openCheatsheet}
+        />
+      </Suspense>
     );
   }
 
@@ -848,20 +784,30 @@ export default function App() {
   const isResults = scenarioState.view === 'results';
   const stageIndex = stages.findIndex(s => s.id === scenarioState.view);
   const stage = !isResults && stageIndex >= 0 ? stages[stageIndex] : null;
-  const expired = scenarioState.remaining === 0;
+  const displayRemaining =
+    scenarioState.running && scenarioState.deadline != null
+      ? Math.max(0, Math.ceil((scenarioState.deadline - timerNow) / 1000))
+      : scenarioState.remaining;
+  const expired = displayRemaining === 0;
 
   const percent = totals.total === 0 ? 0 : Math.round((totals.done / totals.total) * 100);
 
   const startTimer = () => {
-    if (scenarioState.remaining <= 0) return;
-    updateScenarioState({ deadline: Date.now() + scenarioState.remaining * 1000, running: true });
+    if (displayRemaining <= 0) return;
+    lastPersistedRemaining.current = null;
+    updateScenarioState({ deadline: Date.now() + displayRemaining * 1000, running: true });
   };
   const pauseTimer = () => {
     if (scenarioState.deadline != null) {
-      updateScenarioState({ remaining: Math.max(0, Math.ceil((scenarioState.deadline - Date.now()) / 1000)), running: false, deadline: null });
+      const left = Math.max(0, Math.ceil((scenarioState.deadline - Date.now()) / 1000));
+      lastPersistedRemaining.current = null;
+      updateScenarioState({ remaining: left, running: false, deadline: null });
     }
   };
-  const resetTimer = () => updateScenarioState({ running: false, deadline: null, remaining: TOTAL_SECONDS });
+  const resetTimer = () => {
+    lastPersistedRemaining.current = null;
+    updateScenarioState({ running: false, deadline: null, remaining: TOTAL_SECONDS });
+  };
 
   const goPrev = () => {
     setConfirmReset(false);
@@ -939,15 +885,15 @@ export default function App() {
       <SoftCard lang={lang}>
         <CardHeader title={t('timer', lang)} caption={t('timerOptional', lang)} />
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-          <TimerReadout seconds={scenarioState.remaining} expired={expired} />
+          <TimerReadout seconds={displayRemaining} expired={expired} />
           {scenarioState.running ? (
             <Button label={t('pauseTimer', lang)} onClick={pauseTimer} />
           ) : (
-            <Button label={scenarioState.remaining === TOTAL_SECONDS ? t('startTimer', lang) : t('resumeTimer', lang)} variant="primary" onClick={startTimer} disabled={scenarioState.remaining <= 0} />
+            <Button label={displayRemaining === TOTAL_SECONDS ? t('startTimer', lang) : t('resumeTimer', lang)} variant="primary" onClick={startTimer} disabled={displayRemaining <= 0} />
           )}
           <Button label={t('resetTimer', lang)} onClick={resetTimer} />
         </div>
-        <TimerTrack remaining={scenarioState.remaining} />
+        <TimerTrack remaining={displayRemaining} />
       </SoftCard>
 
       {stage && (
@@ -963,30 +909,36 @@ export default function App() {
           />
 
           {stage.id === 'clarify' && (
-            <CapacityCalculator
-              scenarioId={scenario.id}
-              lang={lang}
-              state={scenarioState.capacity}
-              onChange={(capacity) => updateScenarioState({ capacity })}
-            />
+            <Suspense fallback={<LazyFallback />}>
+              <CapacityCalculator
+                scenarioId={scenario.id}
+                lang={lang}
+                state={scenarioState.capacity}
+                onChange={(capacity) => updateScenarioState({ capacity })}
+              />
+            </Suspense>
           )}
 
           {stage.id === 'architecture' && (
-            <DrawingBoard
-              scenarioId={scenario.id}
-              lang={lang}
-              state={scenarioState.drawing}
-              onChange={(drawing) => updateScenarioState({ drawing })}
-            />
+            <Suspense fallback={<LazyFallback />}>
+              <DrawingBoard
+                scenarioId={scenario.id}
+                lang={lang}
+                state={scenarioState.drawing}
+                onChange={(drawing) => updateScenarioState({ drawing })}
+              />
+            </Suspense>
           )}
 
           {stage.id === 'tradeoffs' && (
-            <TradeoffCards
-              scenarioId={scenario.id}
-              lang={lang}
-              state={scenarioState.tradeoffs}
-              onChange={(tradeoffs) => updateScenarioState({ tradeoffs })}
-            />
+            <Suspense fallback={<LazyFallback />}>
+              <TradeoffCards
+                scenarioId={scenario.id}
+                lang={lang}
+                state={scenarioState.tradeoffs}
+                onChange={(tradeoffs) => updateScenarioState({ tradeoffs })}
+              />
+            </Suspense>
           )}
 
           <div className="stage-actions" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 0 }}>
@@ -1003,7 +955,9 @@ export default function App() {
                 {stage.id === 'architecture' && (
                   <div className="architecture-reveal">
                     <p className="architecture-reveal__title">{t('architectureDiagram', lang)}</p>
-                    <SolutionWalkthrough scenarioId={scenario.id} lang={lang} />
+                    <Suspense fallback={<LazyFallback />}>
+                      <SolutionWalkthrough scenarioId={scenario.id} lang={lang} />
+                    </Suspense>
                   </div>
                 )}
                 <ScoreTicks
@@ -1024,7 +978,7 @@ export default function App() {
                 <ScoreBadge done={(scenarioState.ticks[stage.id] || []).filter(Boolean).length} total={stage.items.length} lang={lang} />
               </div>
             )}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+            <div className="stage-actions__nav" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
               <Button label={t('previous', lang)} onClick={goPrev} disabled={stageIndex <= 0} />
               <Button label={stageIndex === stages.length - 1 ? t('viewResults', lang) : t('next', lang)} variant="primary" onClick={goNext} />
             </div>
@@ -1036,25 +990,27 @@ export default function App() {
         <SoftCard lang={lang}>
           <CardHeader title={t('yourAssessment', lang)} actions={stageSelect} />
           <BodyText>{summaryText}</BodyText>
-          <RadarChart
-            lang={lang}
-            scores={radarScores}
-            overall={radarOverall}
-            history={scenarioState.history}
-            onSave={() => {
-              updateScenarioState({
-                history: [
-                  ...scenarioState.history,
-                  {
-                    timestamp: Date.now(),
-                    scores: radarScores,
-                    overall: radarOverall,
-                    level: scenarioState.level,
-                  },
-                ],
-              });
-            }}
-          />
+          <Suspense fallback={<LazyFallback />}>
+            <RadarChart
+              lang={lang}
+              scores={radarScores}
+              overall={radarOverall}
+              history={scenarioState.history}
+              onSave={() => {
+                updateScenarioState({
+                  history: [
+                    ...scenarioState.history,
+                    {
+                      timestamp: Date.now(),
+                      scores: radarScores,
+                      overall: radarOverall,
+                      level: scenarioState.level,
+                    },
+                  ],
+                });
+              }}
+            />
+          </Suspense>
           <Metrics metrics={[
             { value: `${totals.done} / ${totals.total}`, label: t('total', lang), detail: t('strongAnswerPoints', lang), tone: scoreTone(totals.done, totals.total) },
             { value: `${percent}%`, label: t('percentage', lang), tone: scoreTone(totals.done, totals.total) },

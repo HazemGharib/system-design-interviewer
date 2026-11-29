@@ -73,7 +73,7 @@
     },
     {
       "label": {
-        "ar": "جهوزية الـ thumbnails",
+        "ar": "جاهزية الـ thumbnails",
         "en": "Thumbnail Readiness"
       },
       "value": {
@@ -649,7 +649,7 @@
         },
         {
           "text": {
-            "ar": "Alerts مبنية على أهداف واضحة (SLOs)، زي رد الرفع أقل من ثانيتين وجهوزية الـ thumbnails خلال 10 ثواني",
+            "ar": "Alerts مبنية على أهداف واضحة (SLOs)، زي رد الرفع أقل من ثانيتين وجاهزية الـ thumbnails خلال 10 ثواني",
             "en": "Alerts based on clear SLOs, like upload response < 2s and thumbnail ready within 10s"
           },
           "detail": {
@@ -1357,17 +1357,17 @@
           "detail": {
             "ar": {
               "why": "Workers بتعمل الشغل التقيل (resize). API servers خفيفين (presigned URLs).",
-              "how": "Workers: 10 × c5.xlarge × $0.17/hr = $1.2K/month. API: 5 × t3.medium = $150/month.",
+              "how": "Peak write ≈ 46 QPS ÷ 1500/server → ceil ≈ 1 (شغّل 2 للـ HA). Workers: 10 × c5.xlarge × $0.17/hr = $1.2K/month. API: 2 × t3.medium ≈ $60/month.",
               "tradeoffs": "Spot instances للـ workers: 70% discount بس ممكن يتاخدوا.",
               "examples": "Lambda للـ resize: $0.20/million invocations + duration. مع 2M/day = ~$1.2K/month.",
-              "mistakes": "خطأ شائع: تستخدم on-demand كل الوقت، Spot أو Reserved أرخص بكتير."
+              "mistakes": "خطأ شائع: تـ size الـ API على CDN read peak بدل write/auth path، أو on-demand كل الوقت."
             },
             "en": {
               "why": "Workers do heavy lifting (resize). API servers are light (presigned URLs).",
-              "how": "Workers: 10 × c5.xlarge × $0.17/hr = $1.2K/month. API: 5 × t3.medium = $150/month.",
+              "how": "Peak write ≈ 46 QPS ÷ 1500/server → ceil ≈ 1 (run 2 for HA). Workers: 10 × c5.xlarge × $0.17/hr = $1.2K/month. API: 2 × t3.medium ≈ $60/month.",
               "tradeoffs": "Spot instances for workers: 70% discount but can be taken.",
               "examples": "Lambda for resize: $0.20/million invocations + duration. With 2M/day = ~$1.2K/month.",
-              "mistakes": "Common mistake: Using on-demand all the time, Spot or Reserved is much cheaper."
+              "mistakes": "Common mistake: Sizing API from CDN read peak instead of write/auth path, or using on-demand all the time."
             }
           }
         },
@@ -2061,7 +2061,7 @@
           "ar": "صورة",
           "en": "images"
         },
-        "default": 2,
+        "default": 0.2,
         "role": "input"
       },
       {
@@ -2074,7 +2074,7 @@
           "ar": "MB",
           "en": "MB"
         },
-        "default": 2,
+        "default": 3,
         "role": "input"
       },
       {
@@ -2100,17 +2100,17 @@
           "ar": "x",
           "en": "x"
         },
-        "default": 3,
+        "default": 2,
         "role": "assumption",
         "range": {
           "goodMin": 2,
-          "goodMax": 4,
+          "goodMax": 3,
           "okMin": 1.5,
-          "okMax": 6
+          "okMax": 4
         },
         "rangeHint": {
-          "ar": "معامل الذروة المعتاد حوالي ٢–٤× متوسط الحمل.",
-          "en": "Typical peak factor is about 2–4× average load."
+          "ar": "معامل الذروة المعتاد حوالي ٢–٣× متوسط الحمل (الذروة قد تتضاعف).",
+          "en": "Typical peak factor is about 2–3× average load (traffic may double)."
         }
       },
       {
@@ -2262,18 +2262,18 @@
       {
         "id": "peakQps",
         "label": {
-          "ar": "Peak QPS",
-          "en": "Peak QPS"
+          "ar": "Peak Write QPS",
+          "en": "Peak Write QPS"
         },
         "unit": {
           "ar": "طلب/ث",
           "en": "req/s"
         },
         "format": "qps",
-        "expr": "readQps * peakFactor",
+        "expr": "writeQps * peakFactor",
         "display": [
           {
-            "ref": "readQps"
+            "ref": "writeQps"
           },
           {
             "text": " × "
@@ -2391,8 +2391,11 @@
           "en": "servers"
         },
         "format": "count",
-        "expr": "peakQps / serverCapacity",
+        "expr": "ceil(peakQps / serverCapacity)",
         "display": [
+          {
+            "text": "⌈"
+          },
           {
             "ref": "peakQps"
           },
@@ -2401,6 +2404,9 @@
           },
           {
             "var": "serverCapacity"
+          },
+          {
+            "text": "⌉"
           }
         ],
         "practice": true
@@ -2412,16 +2418,16 @@
         "en": "1) Uploads/day = DAU × uploads. Write QPS = uploads/day ÷ 86400."
       },
       {
-        "ar": "2) Read QPS = write × ratio. Peak = read × peak factor.",
-        "en": "2) Read QPS = write × ratio. Peak = read × peak factor."
+        "ar": "2) Read QPS = write × ratio (CDN). Peak write = write × peak factor — ده اللي بنـ size عليه الـ API.",
+        "en": "2) Read QPS = write × ratio (CDN). Peak write = write × peak factor — size API servers from this, not CDN read peak."
       },
       {
         "ar": "3) Storage/day من الحجم، والتخزين طويل الأمد = يوم × أيام/سنة × سنين.",
         "en": "3) Storage/day from size; long-term = day × days/year × years."
       },
       {
-        "ar": "4) Bandwidth ≈ reads × size. Servers ≈ peak ÷ per-server capacity.",
-        "en": "4) Bandwidth ≈ reads × size. Servers ≈ peak ÷ per-server capacity."
+        "ar": "4) Bandwidth ≈ reads × size. API servers = ceil(peak write ÷ per-server capacity).",
+        "en": "4) Bandwidth ≈ reads × size. API servers = ceil(peak write ÷ per-server capacity)."
       }
     ]
   },
@@ -2440,12 +2446,12 @@
       "seconds": 90,
       "checklist": [
         {
-          "ar": "فعّل circuit breaker / fail-open للـ cache",
-          "en": "Enable circuit breaker / fail-open for cache"
+          "ar": "فعّل circuit breaker / fail-closed أو shed للـ cache path — متفتحش الـ DB على كل miss",
+          "en": "Enable circuit breaker / fail-closed or shed on the cache path — do not dump every miss onto the DB"
         },
         {
-          "ar": "زوّد DB read replicas أو throttle reads",
-          "en": "Scale DB read replicas or throttle reads"
+          "ar": "Throttle / shed reads غير الحرجة؛ زوّد DB read replicas لو لزم",
+          "en": "Throttle / shed non-critical reads; scale DB read replicas if needed"
         },
         {
           "ar": "رجّع cache من snapshot أو cold start تدريجي",
@@ -2673,11 +2679,19 @@
         }
       },
       {
+        "from": "client",
+        "to": "storage",
+        "label": {
+          "ar": "رفع مباشر (presigned)",
+          "en": "presigned upload"
+        }
+      },
+      {
         "from": "api",
         "to": "storage",
         "label": {
-          "ar": "حفظ الأصل",
-          "en": "store original"
+          "ar": "سياسة / تحقق",
+          "en": "policy / verify"
         }
       },
       {
@@ -2850,18 +2864,18 @@
         {
           "id": "w3",
           "caption": {
-            "ar": "التخزين يستقبل البايتات",
-            "en": "Storage receives bytes"
+            "ar": "العميل يرفع مباشرة لـ storage بـ presigned URL",
+            "en": "Client uploads directly to storage via presigned URL"
           },
           "nodes": [
-            "api",
+            "client",
             "storage"
           ],
           "edgeKeys": [
-            "api->storage"
+            "client->storage"
           ],
           "packet": {
-            "from": "api",
+            "from": "client",
             "to": "storage"
           }
         },
@@ -3048,18 +3062,18 @@
         {
           "id": "f2",
           "caption": {
-            "ar": "Serve original مؤقتًا من storage/CDN",
-            "en": "Serve original temporarily from storage/CDN"
+            "ar": "Serve original مؤقتًا من storage عبر CDN",
+            "en": "Serve original temporarily from storage via CDN"
           },
           "nodes": [
-            "api",
+            "cdn",
             "storage"
           ],
           "edgeKeys": [
-            "api->storage"
+            "cdn->storage"
           ],
           "packet": {
-            "from": "api",
+            "from": "cdn",
             "to": "storage"
           }
         },

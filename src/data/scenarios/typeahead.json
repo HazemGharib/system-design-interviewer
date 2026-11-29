@@ -9,7 +9,7 @@
     "en": "Design a fast typeahead for search suggestions"
   },
   "difficulty": {
-    "ar": "متوسط soft",
+    "ar": "سهل",
     "en": "Easy"
   },
   "estimatedTime": {
@@ -1083,7 +1083,7 @@
             "var": "edgeHitPct"
           },
           {
-            "text": "%)"
+            "text": ") ÷ 100"
           }
         ],
         "practice": true
@@ -1099,8 +1099,11 @@
           "en": "nodes"
         },
         "format": "count",
-        "expr": "originQps / qpsPerNode",
+        "expr": "ceil(originQps / qpsPerNode)",
         "display": [
+          {
+            "text": "ceil("
+          },
           {
             "ref": "originQps"
           },
@@ -1109,6 +1112,9 @@
           },
           {
             "var": "qpsPerNode"
+          },
+          {
+            "text": ")"
           }
         ],
         "practice": true
@@ -1173,8 +1179,8 @@
         "en": "1) Origin QPS = suggest × (1 − edge hit)."
       },
       {
-        "ar": "2) Nodes ≈ origin QPS ÷ per-node QPS.",
-        "en": "2) Nodes ≈ origin QPS ÷ per-node QPS."
+        "ar": "2) Nodes = ceil(origin QPS ÷ per-node QPS).",
+        "en": "2) Nodes = ceil(origin QPS ÷ per-node QPS)."
       },
       {
         "ar": "3) Memory = corpus × bytes × replicas.",

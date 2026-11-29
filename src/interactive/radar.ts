@@ -55,7 +55,8 @@ export function computeRadarScores(state: SavedScenarioState, stages: Stage[]): 
   ]);
 
   const capacityScore = (() => {
-    if (!state.capacity.checked) return clarify;
+    // Empty / unchecked capacity must not inflate estimation via clarify fallback.
+    if (!state.capacity.checked) return 0;
     const results = Object.values(state.capacity.results);
     if (results.length === 0) return 0;
     const points = results.map(r => (r.verdict === 'good' ? 1 : r.verdict === 'ok' ? 0.6 : 0.2));
@@ -68,10 +69,8 @@ export function computeRadarScores(state: SavedScenarioState, stages: Stage[]): 
   const tradeoffScore = (() => {
     const scored = tradeoffCards.filter(a => a.revealed);
     if (scored.length === 0) return tradeoffsStage;
-    const pts = scored.map(a => {
-      if (!a.scored) return 0.4;
-      return a.scored ? 1 : 0.3;
-    });
+    // Correct → 1, wrong → 0 (no partial credit for a missed trade-off).
+    const pts = scored.map(a => (a.scored ? 1 : 0));
     return avg([tradeoffsStage, avg(pts)]);
   })();
 
@@ -85,13 +84,16 @@ export function computeRadarScores(state: SavedScenarioState, stages: Stage[]): 
     return avg([bottlenecks, avg(pts)]);
   })();
 
+  // No dedicated data-modeling checklist: use scaling only (avoid double-counting architecture).
+  const dataModeling = scaling;
+
   return {
     requirements: Math.round(avg([clarify, followups]) * 100),
     estimation: Math.round(capacityScore * 100),
     architecture: Math.round(drawingScore * 100),
     scaling: Math.round(scaling * 100),
     reliability: Math.round(avg([chaosScore, staff || bottlenecks]) * 100),
-    dataModeling: Math.round(avg([architecture, scaling]) * 100),
+    dataModeling: Math.round(dataModeling * 100),
     tradeoffs: Math.round(tradeoffScore * 100),
     monitoring: Math.round(monitoring * 100),
   };

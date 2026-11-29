@@ -177,23 +177,23 @@
         },
         {
           "text": {
-            "ar": "قدّرت الـ storage: ~500GB للـ mappings، زائد analytics events",
-            "en": "Estimated storage: ~500GB for mappings, plus analytics events"
+            "ar": "قدّرت الـ storage: ~500–700GB للـ mappings (~120B/record)، زائد analytics events",
+            "en": "Estimated storage: ~500–700GB for mappings (~120B/record), plus analytics events"
           },
           "detail": {
             "ar": {
-              "why": "الـ storage للـ URL mappings صغير، الـ analytics أكبر بكتير.",
-              "how": "6B URLs × (7 + 100 bytes avg long URL + metadata) ≈ 700GB. Analytics: 10B events × 200 bytes = 2TB/month.",
+              "why": "الـ storage للـ URL mappings صغير، الـ analytics أكبر بكتير. نفس حجم السجل (~120B) المستخدم في الـ capacity calculator.",
+              "how": "6B URLs × ~120 bytes (7-char key + ~100B long URL + metadata) ≈ 720GB ≈ 0.7TB على 5 سنين. Analytics: 10B events × 200 bytes = 2TB/month.",
               "tradeoffs": "Analytics بتاكل storage. ممكن aggregate أو sample.",
-              "examples": "الـ mapping table صغير نسبيًا. الـ analytics هي الـ challenge.",
-              "mistakes": "خطأ شائع: تخزن كل analytics event raw من غير aggregation."
+              "examples": "الـ mapping table صغير نسبيًا (~0.7TB/5y). الـ analytics هي الـ challenge.",
+              "mistakes": "خطأ شائع: تخزن كل analytics event raw من غير aggregation، أو تستخدم 500B/record فتوصل لـ ~3TB بدل ~700GB."
             },
             "en": {
-              "why": "Storage for URL mappings is small, analytics is much bigger.",
-              "how": "6B URLs × (7 + 100 bytes avg long URL + metadata) ≈ 700GB. Analytics: 10B events × 200 bytes = 2TB/month.",
+              "why": "Storage for URL mappings is small, analytics is much bigger. Same ~120B record size as the capacity calculator.",
+              "how": "6B URLs × ~120 bytes (7-char key + ~100B long URL + metadata) ≈ 720GB ≈ 0.7TB over 5 years. Analytics: 10B events × 200 bytes = 2TB/month.",
               "tradeoffs": "Analytics consume storage. Can aggregate or sample.",
-              "examples": "Mapping table is relatively small. Analytics is the challenge.",
-              "mistakes": "Common mistake: Storing every analytics event raw without aggregation."
+              "examples": "Mapping table is relatively small (~0.7TB/5y). Analytics is the challenge.",
+              "mistakes": "Common mistake: Storing every analytics event raw without aggregation, or using 500B/record and getting ~3TB instead of ~700GB."
             }
           }
         }
@@ -853,23 +853,23 @@
       "items": [
         {
           "text": {
-            "ar": "Database: DynamoDB on-demand ~$1.25/million reads، ~$1.25/million writes",
-            "en": "Database: DynamoDB on-demand ~$1.25/million reads, ~$1.25/million writes"
+            "ar": "Database: DynamoDB on-demand ~$0.25/million RRU (reads)، ~$1.25/million WRU (writes)",
+            "en": "Database: DynamoDB on-demand ~$0.25/million RRU (reads), ~$1.25/million WRU (writes)"
           },
           "detail": {
             "ar": {
-              "why": "الـ DB هي core cost للـ URL shortener.",
-              "how": "4000 reads/sec × 2.6M sec/month = 10B reads = $12.5K/month. Writes: 100M × $1.25 = $125.",
+              "why": "الـ DB هي core cost للـ URL shortener. القراءة أرخص من الكتابة في on-demand.",
+              "how": "Reads ≈ $0.25/M RRU؛ writes ≈ $1.25/M WRU. 4000 reads/sec × 2.6M sec/month = 10B reads ≈ $2.5K/month. Writes: 100M × $1.25 = $125.",
               "tradeoffs": "On-demand: flexible بس أغلى. Provisioned: أرخص بس rigid.",
-              "examples": "مع caching 99%، actual DB reads = 100M/month = $125.",
-              "mistakes": "خطأ شائع: تحسب بدون caching، التكلفة تبان أعلى بكتير."
+              "examples": "مع caching 99%، actual DB reads = 100M/month ≈ $25.",
+              "mistakes": "خطأ شائع: تحسب reads وwrites بنفس $1.25/M، أو تحسب بدون caching فالتكلفة تبان أعلى بكتير."
             },
             "en": {
-              "why": "DB is core cost for URL shortener.",
-              "how": "4000 reads/sec × 2.6M sec/month = 10B reads = $12.5K/month. Writes: 100M × $1.25 = $125.",
+              "why": "DB is core cost for URL shortener. On-demand reads are cheaper than writes.",
+              "how": "Reads ≈ $0.25/M RRU; writes ≈ $1.25/M WRU. 4000 reads/sec × 2.6M sec/month = 10B reads ≈ $2.5K/month. Writes: 100M × $1.25 = $125.",
               "tradeoffs": "On-demand: flexible but expensive. Provisioned: cheaper but rigid.",
-              "examples": "With 99% caching, actual DB reads = 100M/month = $125.",
-              "mistakes": "Common mistake: Calculating without caching, cost looks much higher."
+              "examples": "With 99% caching, actual DB reads = 100M/month ≈ $25.",
+              "mistakes": "Common mistake: Pricing reads and writes both at $1.25/M, or calculating without caching so cost looks much higher."
             }
           }
         },
@@ -1126,7 +1126,7 @@
           "ar": "bytes",
           "en": "bytes"
         },
-        "default": 500,
+        "default": 120,
         "role": "input"
       },
       {

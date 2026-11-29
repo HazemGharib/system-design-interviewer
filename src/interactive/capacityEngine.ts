@@ -76,22 +76,27 @@ function tokenize(expr: string): string[] {
 }
 
 const PRECEDENCE: Record<string, number> = { '+': 1, '-': 1, '*': 2, '/': 2, '**': 3 };
+const FUNCS = new Set(['ceil', 'floor', 'round']);
 
 function toRpn(tokens: string[]): string[] {
   const out: string[] = [];
   const ops: string[] = [];
   for (const t of tokens) {
-    if (/^[A-Za-z_]/.test(t) || /^\d/.test(t)) {
+    if (FUNCS.has(t)) {
+      ops.push(t);
+    } else if (/^[A-Za-z_]/.test(t) || /^\d/.test(t)) {
       out.push(t);
     } else if (t === '(') {
       ops.push(t);
     } else if (t === ')') {
       while (ops.length && ops[ops.length - 1] !== '(') out.push(ops.pop()!);
       if (ops.pop() !== '(') throw new Error('Mismatched parentheses');
+      if (ops.length && FUNCS.has(ops[ops.length - 1])) out.push(ops.pop()!);
     } else {
       while (
         ops.length &&
         ops[ops.length - 1] !== '(' &&
+        !FUNCS.has(ops[ops.length - 1]) &&
         (PRECEDENCE[ops[ops.length - 1]] > PRECEDENCE[t] ||
           (PRECEDENCE[ops[ops.length - 1]] === PRECEDENCE[t] && t !== '**'))
       ) {
@@ -111,7 +116,16 @@ function toRpn(tokens: string[]): string[] {
 function evalRpn(rpn: string[], env: Record<string, number>): number {
   const stack: number[] = [];
   for (const t of rpn) {
-    if (/^[A-Za-z_]/.test(t)) {
+    if (FUNCS.has(t)) {
+      const a = stack.pop();
+      if (a === undefined) throw new Error('Stack underflow');
+      switch (t) {
+        case 'ceil': stack.push(Math.ceil(a)); break;
+        case 'floor': stack.push(Math.floor(a)); break;
+        case 'round': stack.push(Math.round(a)); break;
+        default: throw new Error(`Unknown func ${t}`);
+      }
+    } else if (/^[A-Za-z_]/.test(t)) {
       if (!(t in env) || !Number.isFinite(env[t])) throw new Error(`Unknown id ${t}`);
       stack.push(env[t]);
     } else if (/^\d/.test(t)) {
@@ -140,7 +154,7 @@ export function evalExpr(expr: string, env: Record<string, number>): number {
 
 /** Ids referenced by an expression (variables or prior metrics). */
 export function exprDeps(expr: string): string[] {
-  return tokenize(expr).filter(t => /^[A-Za-z_]/.test(t));
+  return tokenize(expr).filter(t => /^[A-Za-z_]/.test(t) && !FUNCS.has(t));
 }
 
 export function parseNum(raw: string | undefined): number {

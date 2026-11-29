@@ -1080,6 +1080,29 @@
           "ar": "قيد محاسبي مضغوط غالبًا ١٥٠–٦٠٠ بايت.",
           "en": "A compact ledger entry is often 150–600 bytes."
         }
+      },
+      {
+        "id": "ledgerEntriesPerIntent",
+        "label": {
+          "ar": "قيود لكل intent",
+          "en": "Ledger entries per intent"
+        },
+        "unit": {
+          "ar": "قيد",
+          "en": "entries"
+        },
+        "default": 4,
+        "role": "assumption",
+        "range": {
+          "goodMin": 2,
+          "goodMax": 6,
+          "okMin": 1,
+          "okMax": 10
+        },
+        "rangeHint": {
+          "ar": "عادة ٢–٦ قيود لكل عملية (authorize/capture/fee/settlement).",
+          "en": "Typically 2–6 entries per intent (authorize/capture/fee/settlement)."
+        }
       }
     ],
     "metrics": [
@@ -1228,13 +1251,19 @@
           "en": "GB"
         },
         "format": "storage",
-        "expr": "intentsDay * 4 * ledgerBytes / 1000000000",
+        "expr": "intentsDay * ledgerEntriesPerIntent * ledgerBytes / 1000000000",
         "display": [
           {
             "var": "intentsDay"
           },
           {
-            "text": " × 4 × "
+            "text": " × "
+          },
+          {
+            "var": "ledgerEntriesPerIntent"
+          },
+          {
+            "text": " × "
           },
           {
             "var": "ledgerBytes"

@@ -68,7 +68,7 @@
         "en": "Design a distributed rate limiting service for an API gateway"
       },
       "difficulty": {
-        "ar": "متوسط soft",
+        "ar": "سهل",
         "en": "Easy"
       },
       "estimatedTime": {
@@ -125,7 +125,7 @@
         "en": "Design a fast typeahead for search suggestions"
       },
       "difficulty": {
-        "ar": "متوسط soft",
+        "ar": "سهل",
         "en": "Easy"
       },
       "estimatedTime": {
@@ -159,7 +159,7 @@
         "en": "Ride-Sharing System"
       },
       "description": {
-        "ar": "صمم نظام matching وتتبع لمسارح الرحلات",
+        "ar": "صمم نظام matching وتتبع لمشاركة الرحلات",
         "en": "Design a matching and tracking system for ride-sharing"
       },
       "difficulty": {

@@ -242,6 +242,9 @@ export function cloneDrawingSlice(state: {
   };
 }
 
+export type { DrawingDeleteTarget } from './drawingDelete';
+export { applyDrawingDelete } from './drawingDelete';
+
 export type ResizeHandle = 'se' | 'e' | 's';
 
 export function resizeHandles(box: { x: number; y: number; w: number; h: number }): { id: ResizeHandle; x: number; y: number; cursor: string }[] {

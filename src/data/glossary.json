@@ -1189,11 +1189,11 @@
       },
       "short": {
         "en": "Conflict-free replicated data types that merge concurrent updates automatically.",
-        "ar": "أنواع بيانات متكررة بدون تعارض تدمج التحديثات المتزامنة تلقائياً."
+        "ar": "أنواع بيانات منسوخة بدون تعارض تدمج التحديثات المتزامنة تلقائياً."
       },
       "definition": {
         "en": "Conflict-free replicated data types that merge concurrent updates automatically.",
-        "ar": "أنواع بيانات متكررة بدون تعارض تدمج التحديثات المتزامنة تلقائياً."
+        "ar": "أنواع بيانات منسوخة بدون تعارض تدمج التحديثات المتزامنة تلقائياً."
       },
       "when": {
         "en": "Collaborative editing, counters, sets without central locks.",
@@ -2038,7 +2038,7 @@
       },
       "cons": {
         "en": "Blocking and fragile under partitions.",
-        "ar": "حاجز وهش تحت الـ partitions."
+        "ar": "معطّل (blocking) وهش تحت الـ partitions."
       },
       "example": {
         "en": "Prefer saga/outbox in microservices.",
@@ -2823,11 +2823,11 @@
       },
       "short": {
         "en": "Requests drain at a fixed rate, smoothing bursts into a steady outflow.",
-        "ar": "الطلبات تتصرف بمعدل ثابت، فتنعّم الطفرات لتدفق ثابت."
+        "ar": "الطلبات تُصرَّف بمعدل ثابت، فتنعّم الطفرات لتدفق ثابت."
       },
       "definition": {
         "en": "Requests drain at a fixed rate, smoothing bursts into a steady outflow.",
-        "ar": "الطلبات تتصرف بمعدل ثابت، فتنعّم الطفرات لتدفق ثابت."
+        "ar": "الطلبات تُصرَّف بمعدل ثابت، فتنعّم الطفرات لتدفق ثابت."
       },
       "when": {
         "en": "Protect downstream at constant rate.",
@@ -3278,8 +3278,8 @@
         "ar": "الأهداف الأضيق أغلى."
       },
       "example": {
-        "en": "RPO near-zero via async replication; RTO < 5 min.",
-        "ar": "RPO قريب من صفر بنسخ async؛ RTO أقل من 5 دقايق."
+        "en": "Near-zero RPO via sync or semi-sync replication; RTO < 5 min.",
+        "ar": "RPO قريب من صفر بنسخ sync أو semi-sync؛ RTO أقل من 5 دقايق."
       },
       "related": [
         "multi-region",

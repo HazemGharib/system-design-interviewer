@@ -159,7 +159,7 @@ export function CheatSheet({ lang, onBack, onToggleLang, onOpenTerm, onOpenGloss
                       return (
                         <span key={tid}>
                           {i > 0 ? ' · ' : ''}
-                          <a href={`#glossary-${tid}`} onClick={(e) => { e.preventDefault(); onOpenTerm(tid); }} style={{ color: 'var(--accent)' }}>
+                          <a href={`#/glossary/${tid}`} onClick={(e) => { e.preventDefault(); onOpenTerm(tid); }} style={{ color: 'var(--accent)' }}>
                             {localizedText(term.name, lang)}
                           </a>
                         </span>

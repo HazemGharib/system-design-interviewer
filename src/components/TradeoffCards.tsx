@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import type { Lang, TradeoffState } from '../types';
-import { TRADEOFF_CARDS } from '../interactive/tradeoffData';
+import { getTradeoffCards } from '../interactive/tradeoffData';
 import { t, localizedText } from '../i18n';
 
 interface Props {
@@ -11,7 +11,7 @@ interface Props {
 }
 
 export function TradeoffCards({ scenarioId, lang, state, onChange }: Props) {
-  const cards = TRADEOFF_CARDS[scenarioId] || [];
+  const cards = getTradeoffCards(scenarioId);
   const [index, setIndex] = useState(0);
   if (cards.length === 0) return null;
 

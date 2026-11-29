@@ -1,13 +1,5 @@
-import { z } from 'zod';
 import type { Lang } from '../types';
 import { STORAGE_VERSION } from './storageConstants';
-
-const GlobalStateSchema = z.object({
-  version: z.number().optional(),
-  lang: z.enum(['ar', 'en']).optional(),
-  currentScenario: z.string().nullable().optional(),
-  scenarios: z.record(z.string(), z.unknown()).optional(),
-}).passthrough();
 
 /** Pure envelope repair — no scenario content imports (safe for unit tests). */
 export function parseStoredGlobal(parsed: unknown): {
@@ -19,8 +11,7 @@ export function parseStoredGlobal(parsed: unknown): {
   if (parsed == null || typeof parsed !== 'object') {
     return { version: STORAGE_VERSION, lang: 'ar', currentScenario: null, scenariosRaw: {} };
   }
-  const result = GlobalStateSchema.safeParse(parsed);
-  const obj = (result.success ? result.data : parsed) as Record<string, unknown>;
+  const obj = parsed as Record<string, unknown>;
   const scenariosIn = obj.scenarios;
   const scenariosRaw: Record<string, unknown> = {};
   if (scenariosIn && typeof scenariosIn === 'object' && !Array.isArray(scenariosIn)) {

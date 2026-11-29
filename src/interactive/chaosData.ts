@@ -1,8 +1,18 @@
 import type { ChaosIncident } from '../types';
-import { getScenarioJson, SCENARIO_JSONS } from '../content/loadContent';
+import { getScenarioJson } from '../content/loadContent';
 
-export const CHAOS_INCIDENTS: Record<string, ChaosIncident[]> = Object.fromEntries(
-  SCENARIO_JSONS.map(s => [s.id, s.chaos || []])
+export function getChaosIncidents(scenarioId: string): ChaosIncident[] {
+  return getScenarioJson(scenarioId)?.chaos || [];
+}
+
+/** @deprecated Use getChaosIncidents after loadScenarioJson. */
+export const CHAOS_INCIDENTS: Record<string, ChaosIncident[]> = new Proxy(
+  {} as Record<string, ChaosIncident[]>,
+  {
+    get(_t, prop: string) {
+      return getChaosIncidents(prop);
+    },
+  },
 );
 
 export function emptyChaos(enabled = false) {
@@ -13,8 +23,4 @@ export function emptyChaos(enabled = false) {
     responses: {} as Record<string, { incidentId: string; answer: string; ticks: boolean[]; revealed: boolean; timedOut: boolean }>,
     triggered: [] as string[],
   };
-}
-
-export function getChaosIncidents(scenarioId: string): ChaosIncident[] {
-  return getScenarioJson(scenarioId)?.chaos || CHAOS_INCIDENTS[scenarioId] || [];
 }

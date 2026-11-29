@@ -1,48 +1,105 @@
 import type { Scenario } from '../types';
 import type { CheatsheetJson, GlossaryJson, ScenarioJson } from './types';
-import cheatsheetJson from '../data/cheatsheet.json';
 import glossaryJson from '../data/glossary.json';
 import paletteJson from '../data/palette.json';
-import templatesJson from '../data/templates.json';
 import manifestJson from '../data/scenarios/manifest.json';
-import type { TemplatesJson } from '../interactive/templates';
-
-const scenarioModules = import.meta.glob('../data/scenarios/*.json', { eager: true, import: 'default' }) as Record<string, ScenarioJson>;
+/** Lazy loaders — one chunk per scenario JSON. Manifest stays eager. */
+const scenarioLoaders = import.meta.glob('../data/scenarios/*.json', {
+  import: 'default',
+}) as Record<string, () => Promise<ScenarioJson>>;
 
 function isScenarioFile(path: string): boolean {
   return /\/scenarios\/(?!manifest\.json)[^/]+\.json$/.test(path);
 }
 
-export const SCENARIO_JSONS: ScenarioJson[] = Object.entries(scenarioModules)
-  .filter(([path]) => isScenarioFile(path))
-  .map(([, data]) => data)
-  .sort((a, b) => {
-    const order = (manifestJson.scenarios as { id: string }[]).map(s => s.id);
-    return order.indexOf(a.id) - order.indexOf(b.id);
-  });
+const loaderById = new Map<string, () => Promise<ScenarioJson>>();
+for (const [path, loader] of Object.entries(scenarioLoaders)) {
+  if (!isScenarioFile(path)) continue;
+  const id = path.split('/').pop()!.replace(/\.json$/, '');
+  loaderById.set(id, loader as () => Promise<ScenarioJson>);
+}
 
-export const SCENARIOS: Scenario[] = SCENARIO_JSONS.map(s => ({
-  id: s.id,
-  title: s.title,
-  description: s.description,
-  difficulty: s.difficulty,
-  estimatedTime: s.estimatedTime,
-  problemStatement: s.problemStatement,
-  facts: s.facts,
-  stages: s.stages,
-}));
+const scenarioCache = new Map<string, ScenarioJson>();
+const inflight = new Map<string, Promise<ScenarioJson | undefined>>();
+
+export function scenarioToModel(s: ScenarioJson): Scenario {
+  return {
+    id: s.id,
+    title: s.title,
+    description: s.description,
+    difficulty: s.difficulty,
+    estimatedTime: s.estimatedTime,
+    problemStatement: s.problemStatement,
+    facts: s.facts,
+    stages: s.stages,
+  };
+}
+
+/** Manifest-backed list for the picker (no heavy scenario bodies). */
+export type ScenarioListItem = {
+  id: string;
+  title: { ar: string; en: string };
+  description: { ar: string; en: string };
+  difficulty: { ar: string; en: string };
+  estimatedTime: { ar: string; en: string };
+};
+
+export const SCENARIO_LIST: ScenarioListItem[] = (
+  manifestJson.scenarios as ScenarioListItem[]
+).slice();
+
+/** Populated as scenarios are loaded. */
+export const SCENARIOS: Scenario[] = [];
 
 export function getScenarioById(id: string): Scenario | undefined {
-  return SCENARIOS.find(s => s.id === id);
+  const cached = scenarioCache.get(id);
+  return cached ? scenarioToModel(cached) : undefined;
 }
 
 export function getScenarioJson(id: string): ScenarioJson | undefined {
-  return SCENARIO_JSONS.find(s => s.id === id);
+  return scenarioCache.get(id);
 }
 
-export const CHEATSHEET = cheatsheetJson as CheatsheetJson;
+/** Dynamic-import one scenario JSON; subsequent calls hit memory cache. */
+export async function loadScenarioJson(id: string): Promise<ScenarioJson | undefined> {
+  const hit = scenarioCache.get(id);
+  if (hit) return hit;
+  const pending = inflight.get(id);
+  if (pending) return pending;
+
+  const loader = loaderById.get(id);
+  if (!loader) return undefined;
+
+  const promise = loader()
+    .then(data => {
+      scenarioCache.set(id, data);
+      if (!SCENARIOS.some(s => s.id === id)) {
+        SCENARIOS.push(scenarioToModel(data));
+        const order = (manifestJson.scenarios as { id: string }[]).map(s => s.id);
+        SCENARIOS.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      }
+      inflight.delete(id);
+      return data;
+    })
+    .catch(err => {
+      inflight.delete(id);
+      throw err;
+    });
+  inflight.set(id, promise);
+  return promise;
+}
+
+export async function loadScenarioById(id: string): Promise<Scenario | undefined> {
+  const json = await loadScenarioJson(id);
+  return json ? scenarioToModel(json) : undefined;
+}
+
+/** All scenario ids from the eager manifest. */
+export function listScenarioIds(): string[] {
+  return (manifestJson.scenarios as { id: string }[]).map(s => s.id);
+}
+
 export const GLOSSARY = glossaryJson as GlossaryJson;
-export const TEMPLATES_JSON = templatesJson as TemplatesJson;
 export const PALETTE_ITEMS = (paletteJson as {
   items: {
     type: string;
@@ -55,6 +112,20 @@ export const PALETTE_ITEMS = (paletteJson as {
   }[];
 }).items;
 export const MANIFEST = manifestJson;
+
+let cheatsheetCache: CheatsheetJson | null = null;
+
+export async function loadCheatsheet(): Promise<CheatsheetJson> {
+  if (cheatsheetCache) return cheatsheetCache;
+  const mod = await import('../data/cheatsheet.json');
+  cheatsheetCache = mod.default as CheatsheetJson;
+  return cheatsheetCache;
+}
+
+/** Sync access after loadCheatsheet(); empty stub before. */
+export function getCheatsheet(): CheatsheetJson | null {
+  return cheatsheetCache;
+}
 
 export function getGlossaryTerm(id: string) {
   return GLOSSARY.terms.find(t => t.id === id);

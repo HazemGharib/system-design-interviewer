@@ -17,7 +17,7 @@ import type {
 } from '../types';
 import { DrawingPaletteDesktop, DrawingPaletteMobile } from './DrawingPalette';
 import { paletteColor, paletteIconUrl, paletteLabel, paletteShort } from '../interactive/palette';
-import { DRAWING_EXPECTATIONS } from '../interactive/drawingData';
+import { getDrawingExpectation } from '../interactive/drawingData';
 import { scoreDrawingAgainstExpected } from '../interactive/drawingScore';
 import {
   GAP,
@@ -132,7 +132,7 @@ export function DrawingBoard({ scenarioId, lang, state, onChange }: Props) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const expected = DRAWING_EXPECTATIONS[scenarioId];
+  const expected = getDrawingExpectation(scenarioId);
   const rtl = lang === 'ar';
   const genericTemplates = useMemo(() => getGenericTemplates(), []);
   const scenarioTemplate = useMemo(() => getScenarioTemplate(scenarioId), [scenarioId]);

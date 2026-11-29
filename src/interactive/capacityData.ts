@@ -1,15 +1,21 @@
 import type { CapacityState } from '../types';
-import { getScenarioJson, SCENARIO_JSONS } from '../content/loadContent';
+import { getScenarioJson } from '../content/loadContent';
 import type { CapacityModel } from './capacityEngine';
 import { emptyVariableMap, practiceMetrics } from './capacityEngine';
 
-export const CAPACITY_DATA: Record<string, CapacityModel> = Object.fromEntries(
-  SCENARIO_JSONS.filter(s => s.capacity).map(s => [s.id, s.capacity as CapacityModel])
-);
-
 export function getCapacityModel(scenarioId: string): CapacityModel | undefined {
-  return getScenarioJson(scenarioId)?.capacity || CAPACITY_DATA[scenarioId];
+  return getScenarioJson(scenarioId)?.capacity || undefined;
 }
+
+/** @deprecated Use getCapacityModel after loadScenarioJson. */
+export const CAPACITY_DATA: Record<string, CapacityModel> = new Proxy(
+  {} as Record<string, CapacityModel>,
+  {
+    get(_t, prop: string) {
+      return getCapacityModel(prop);
+    },
+  },
+);
 
 export function emptyCapacity(scenarioId: string): CapacityState {
   const model = getCapacityModel(scenarioId);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Lang } from '../types';
-import { CHEATSHEET, GLOSSARY, getGlossaryTerm } from '../content/loadContent';
+import type { CheatsheetJson } from '../content/types';
+import { GLOSSARY, getGlossaryTerm, loadCheatsheet } from '../content/loadContent';
 import { localizedText } from '../i18n';
 import { LinkedText } from './TermLink';
 
@@ -38,13 +39,23 @@ const CS = {
 export function CheatSheet({ lang, onBack, onToggleLang, onOpenTerm, onOpenGlossary }: Props) {
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState('all');
-  const [open, setOpen] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(CHEATSHEET.categories.map(c => [c.id, true]))
-  );
+  const [sheet, setSheet] = useState<CheatsheetJson | null>(null);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    loadCheatsheet().then(data => {
+      if (cancelled) return;
+      setSheet(data);
+      setOpen(Object.fromEntries(data.categories.map(c => [c.id, true])));
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const filtered = useMemo(() => {
+    if (!sheet) return [];
     const q = query.trim().toLowerCase();
-    return CHEATSHEET.categories
+    return sheet.categories
       .filter(c => categoryId === 'all' || c.id === categoryId)
       .map(c => ({
         ...c,
@@ -59,10 +70,13 @@ export function CheatSheet({ lang, onBack, onToggleLang, onOpenTerm, onOpenGloss
         }),
       }))
       .filter(c => c.entries.length > 0);
-  }, [query, categoryId]);
+  }, [query, categoryId, sheet]);
 
   const total = filtered.reduce((n, c) => n + c.entries.length, 0);
-  const expandAll = (value: boolean) => setOpen(Object.fromEntries(CHEATSHEET.categories.map(c => [c.id, value])));
+  const expandAll = (value: boolean) => {
+    if (!sheet) return;
+    setOpen(Object.fromEntries(sheet.categories.map(c => [c.id, value])));
+  };
 
   const downloadPdf = () => {
     document.documentElement.setAttribute('data-print-cheatsheet', 'true');
@@ -83,6 +97,14 @@ export function CheatSheet({ lang, onBack, onToggleLang, onOpenTerm, onOpenGloss
       });
     }
   };
+
+  if (!sheet) {
+    return (
+      <div className="cheatsheet-page" dir={lang === 'ar' ? 'rtl' : 'ltr'} style={{ maxWidth: 860, margin: '0 auto', padding: '20px 16px 80px' }}>
+        <p style={{ color: 'var(--text-secondary)' }}>…</p>
+      </div>
+    );
+  }
 
   return (
     <div className="cheatsheet-page" dir={lang === 'ar' ? 'rtl' : 'ltr'} style={{ maxWidth: 860, margin: '0 auto', padding: '20px 16px 80px' }}>
@@ -112,7 +134,7 @@ export function CheatSheet({ lang, onBack, onToggleLang, onOpenTerm, onOpenGloss
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <select value={categoryId} onChange={e => setCategoryId(e.target.value)} style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border-default)', background: 'var(--bg-subtle)', minHeight: 40 }}>
             <option value="all">{localizedText(CS.allCategories, lang)}</option>
-            {CHEATSHEET.categories.map(c => (
+            {(sheet?.categories || []).map(c => (
               <option key={c.id} value={c.id}>{localizedText(c.title, lang)}</option>
             ))}
           </select>
@@ -173,17 +195,19 @@ export function CheatSheet({ lang, onBack, onToggleLang, onOpenTerm, onOpenGloss
         </StickyCategory>
       ))}
 
-      <section className="cheat-numbers" style={{ marginTop: 28, padding: 16, borderRadius: 14, background: 'var(--bg-elevated)', border: '1px solid var(--border-default)' }}>
-        <h2 style={{ margin: '0 0 12px', fontSize: '1.1rem' }}>{localizedText(CHEATSHEET.numbers.title, lang)}</h2>
-        <div style={{ display: 'grid', gap: 8 }}>
-          {CHEATSHEET.numbers.items.map((item, i) => (
-            <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '8px 0', borderTop: i ? '1px solid var(--border-subtle)' : 'none', fontSize: '0.8125rem' }}>
-              <span style={{ color: 'var(--text-secondary)' }}>{localizedText(item.label, lang)}</span>
-              <span style={{ fontWeight: 600 }}>{localizedText(item.value, lang)}</span>
-            </div>
-          ))}
-        </div>
-      </section>
+      {sheet && (
+        <section className="cheat-numbers" style={{ marginTop: 28, padding: 16, borderRadius: 14, background: 'var(--bg-elevated)', border: '1px solid var(--border-default)' }}>
+          <h2 style={{ margin: '0 0 12px', fontSize: '1.1rem' }}>{localizedText(sheet.numbers.title, lang)}</h2>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {sheet.numbers.items.map((item, i) => (
+              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '8px 0', borderTop: i ? '1px solid var(--border-subtle)' : 'none', fontSize: '0.8125rem' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>{localizedText(item.label, lang)}</span>
+                <span style={{ fontWeight: 600 }}>{localizedText(item.value, lang)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="glossary-appendix print-only" style={{ marginTop: 32, pageBreakBefore: 'always' }}>
         <h2 style={{ fontSize: '1.25rem', margin: '0 0 16px', color: 'var(--accent)' }}>{localizedText(CS.glossaryAppendix, lang)}</h2>

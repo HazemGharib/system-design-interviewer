@@ -1,11 +1,22 @@
-import { getScenarioJson, SCENARIO_JSONS } from '../content/loadContent';
+import { getScenarioJson } from '../content/loadContent';
 import type { ExpectedDesign } from './drawingScore';
 
 export type { ExpectedDesign } from './drawingScore';
 export { edgeKey, scoreDrawingAgainstExpected } from './drawingScore';
 
-export const DRAWING_EXPECTATIONS: Record<string, ExpectedDesign> = Object.fromEntries(
-  SCENARIO_JSONS.filter(s => s.drawing).map(s => [s.id, s.drawing as ExpectedDesign])
+/** Sync lookup — scenario JSON must already be loaded into cache. */
+export function getDrawingExpectation(scenarioId: string): ExpectedDesign | undefined {
+  return getScenarioJson(scenarioId)?.drawing as ExpectedDesign | undefined;
+}
+
+/** @deprecated Use getDrawingExpectation; kept for DrawingBoard call sites. */
+export const DRAWING_EXPECTATIONS: Record<string, ExpectedDesign> = new Proxy(
+  {} as Record<string, ExpectedDesign>,
+  {
+    get(_t, prop: string) {
+      return getDrawingExpectation(prop);
+    },
+  },
 );
 
 export function emptyDrawing() {
@@ -20,8 +31,4 @@ export function emptyDrawing() {
     missedEdges: [] as string[],
     score: 0,
   };
-}
-
-export function getDrawingExpectation(scenarioId: string): ExpectedDesign | undefined {
-  return getScenarioJson(scenarioId)?.drawing || DRAWING_EXPECTATIONS[scenarioId];
 }

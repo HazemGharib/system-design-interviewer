@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { ChaosState, Lang } from '../types';
-import { CHAOS_INCIDENTS } from '../interactive/chaosData';
+import { getChaosIncidents } from '../interactive/chaosData';
 import { t, localizedText } from '../i18n';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
@@ -33,7 +33,7 @@ export function ChaosToggle({ lang, enabled, onToggle }: { lang: Lang; enabled: 
 }
 
 export function ChaosIncidentCard({ scenarioId, lang, currentStageId, state, onChange }: Props) {
-  const incidents = CHAOS_INCIDENTS[scenarioId] || [];
+  const incidents = getChaosIncidents(scenarioId);
   const active = state.activeIncidentId ? incidents.find(i => i.id === state.activeIncidentId) : null;
   const response = active ? state.responses[active.id] : undefined;
   const [now, setNow] = useState(Date.now());

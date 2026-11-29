@@ -27,7 +27,10 @@ import {
   layoutToWalkthroughGraph,
   normalizeFlowStep,
   parseEdgeKey,
+  pointAlongPath,
   resolveContainerLabel,
+  routeWalkthroughEdge,
+  type Pt,
 } from '../interactive/solutionFlows';
 
 interface Props {
@@ -274,6 +277,21 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
     );
   }
 
+  const edgePaths = useMemo(() => {
+    const m = new Map<string, Pt[]>();
+    if (!graph) return m;
+    for (const edge of graph.edges) {
+      const ba = blockById.get(edge.fromId);
+      const bb = blockById.get(edge.toId);
+      if (!ba || !bb) continue;
+      m.set(
+        edge.id,
+        routeWalkthroughEdge(ba, bb, graph.blocks, edgePoint),
+      );
+    }
+    return m;
+  }, [graph, blockById]);
+
   const packetEdge = (() => {
     if (!step?.packet || reducedMotion) return null;
     const fromType = step.packet.from;
@@ -282,17 +300,9 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
       graph.edges.find(e => e.fromType === fromType && e.toType === toType) ||
       graph.edges.find(e => activeEdgeKeys.has(e.key));
     if (!edge) return null;
-    const ba = blockById.get(edge.fromId);
-    const bb = blockById.get(edge.toId);
-    if (!ba || !bb) return null;
-    const ca = { x: ba.x + ba.w / 2, y: ba.y + ba.h / 2 };
-    const cb = { x: bb.x + bb.w / 2, y: bb.y + bb.h / 2 };
-    const p1 = edgePoint(ba, cb);
-    const p2 = edgePoint(bb, ca);
-    return {
-      x: p1.x + (p2.x - p1.x) * packetT,
-      y: p1.y + (p2.y - p1.y) * packetT,
-    };
+    const path = edgePaths.get(edge.id);
+    if (!path?.length) return null;
+    return pointAlongPath(path, packetT);
   })();
 
   const goPrev = () => {
@@ -377,15 +387,25 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
               const ba = blockById.get(edge.fromId);
               const bb = blockById.get(edge.toId);
               if (!ba || !bb) return null;
-              const ca = { x: ba.x + ba.w / 2, y: ba.y + ba.h / 2 };
-              const cb = { x: bb.x + bb.w / 2, y: bb.y + bb.h / 2 };
-              const p1 = edgePoint(ba, cb);
-              const p2 = edgePoint(bb, ca);
-              const mid = midpoint(p1, p2);
+              const path = edgePaths.get(edge.id) || [];
+              if (path.length < 2) return null;
+              // Label sits on the longest segment so it stays on the visible edge.
+              let segI = 0;
+              let segLen = -1;
+              for (let i = 0; i < path.length - 1; i++) {
+                const len = Math.hypot(path[i + 1].x - path[i].x, path[i + 1].y - path[i].y);
+                if (len > segLen) {
+                  segLen = len;
+                  segI = i;
+                }
+              }
+              const sa = path[segI];
+              const sb = path[segI + 1];
+              const mid = midpoint(sa, sb);
               const active = activeEdgeKeys.has(edge.key)
                 || (step?.packet && edge.fromType === step.packet.from && edge.toType === step.packet.to);
-              const dx = p2.x - p1.x;
-              const dy = p2.y - p1.y;
+              const dx = sb.x - sa.x;
+              const dy = sb.y - sa.y;
               const len = Math.hypot(dx, dy) || 1;
               const label = edge.label ? localizedText(edge.label, lang) : '';
               const labelW = label ? measureTextWidth(label, 10, 600) + 14 : 0;
@@ -397,43 +417,42 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
                   left + labelW < b.x || left > b.x + b.w || top + labelH < b.y || top > b.y + b.h
                 ));
               };
-              // Push far enough to clear endpoint nodes; pick the side that avoids all blocks.
-              const clear = Math.max(ba.w, bb.w) / 2 + labelW / 2 + 12;
+              // Prefer on-edge mid; nudge perpendicular only if the pill hits a node.
               let lx = mid.x;
               let ly = mid.y;
-              let placed = false;
-              for (const push of [clear, clear + 16, clear + 32, 28, 48, 64]) {
-                const ox = (-dy / len) * push;
-                const oy = (dx / len) * push;
-                const candidates = [
-                  { x: mid.x + ox, y: mid.y + oy },
-                  { x: mid.x - ox, y: mid.y - oy },
-                ];
-                const free = candidates.find(c => !pillHits(c.x, c.y));
-                if (free) {
-                  lx = free.x;
-                  ly = free.y;
-                  placed = true;
-                  break;
+              if (label && pillHits(lx, ly)) {
+                let placed = false;
+                for (const push of [18, 28, 40, 56]) {
+                  const ox = (-dy / len) * push;
+                  const oy = (dx / len) * push;
+                  const candidates = [
+                    { x: mid.x + ox, y: mid.y + oy },
+                    { x: mid.x - ox, y: mid.y - oy },
+                  ];
+                  const free = candidates.find(c => !pillHits(c.x, c.y));
+                  if (free) {
+                    lx = free.x;
+                    ly = free.y;
+                    placed = true;
+                    break;
+                  }
+                }
+                if (!placed) {
+                  lx = mid.x + (-dy / len) * 48;
+                  ly = mid.y + (dx / len) * 48;
                 }
               }
-              if (!placed) {
-                // Last resort: offset along the normal with max push.
-                const ox = (-dy / len) * (clear + 40);
-                const oy = (dx / len) * (clear + 40);
-                lx = mid.x + ox;
-                ly = mid.y + oy;
-              }
+              const points = path.map(p => `${p.x},${p.y}`).join(' ');
               return (
                 <g key={edge.id}>
-                  <line
-                    x1={p1.x}
-                    y1={p1.y}
-                    x2={p2.x}
-                    y2={p2.y}
+                  <polyline
+                    points={points}
+                    fill="none"
                     stroke={active ? 'var(--color-gold)' : 'var(--accent)'}
                     strokeWidth={active ? 3.5 : 2}
                     opacity={active ? 1 : 0.22}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
                     markerEnd={active ? 'url(#wt-arrow-active)' : 'url(#wt-arrow-fwd)'}
                   />
                   {label && active && (

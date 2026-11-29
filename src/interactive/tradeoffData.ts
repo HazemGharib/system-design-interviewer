@@ -1,12 +1,22 @@
 import type { TradeoffCard } from '../types';
-import { getScenarioJson, SCENARIO_JSONS } from '../content/loadContent';
+import { getScenarioJson } from '../content/loadContent';
 
-export const TRADEOFF_CARDS: Record<string, TradeoffCard[]> = Object.fromEntries(
-  SCENARIO_JSONS.map(s => [s.id, s.tradeoffs || []])
+export function getTradeoffCards(scenarioId: string): TradeoffCard[] {
+  return getScenarioJson(scenarioId)?.tradeoffs || [];
+}
+
+/** @deprecated Use getTradeoffCards after loadScenarioJson. */
+export const TRADEOFF_CARDS: Record<string, TradeoffCard[]> = new Proxy(
+  {} as Record<string, TradeoffCard[]>,
+  {
+    get(_t, prop: string) {
+      return getTradeoffCards(prop);
+    },
+  },
 );
 
 export function emptyTradeoffs(scenarioId: string) {
-  const cards = getScenarioJson(scenarioId)?.tradeoffs || TRADEOFF_CARDS[scenarioId] || [];
+  const cards = getTradeoffCards(scenarioId);
   const answers: Record<string, { choice: 'A' | 'B' | null; justification: string; revealed: boolean; scored: boolean }> = {};
   for (const c of cards) {
     answers[c.id] = { choice: null, justification: '', revealed: false, scored: false };

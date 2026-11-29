@@ -1894,8 +1894,8 @@
         "from": "client",
         "to": "lb",
         "label": {
-          "ar": "connect",
-          "en": "connect"
+          "ar": "WS connect",
+          "en": "WS connect"
         }
       },
       {

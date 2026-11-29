@@ -876,9 +876,14 @@ html, body {
 }
 
 @media (max-width: 480px) {
+  /* Clear fixed FloatingBar so palette + tool row stay reachable */
+  .drawing-board {
+    padding-bottom: calc(var(--floating-bar-height) + 16px);
+  }
+
   .drawing-board__layout {
     display: block;
-    min-height: calc(100dvh - 220px);
+    min-height: calc(100dvh - 220px - var(--floating-bar-height));
   }
 
   .drawing-palette-desk {
@@ -888,8 +893,12 @@ html, body {
   .drawing-board__main {
     display: flex;
     flex-direction: column;
-    min-height: calc(100dvh - 220px);
+    min-height: calc(100dvh - 220px - var(--floating-bar-height));
     gap: 6px;
+  }
+
+  .drawing-toolbar {
+    scroll-margin-bottom: var(--floating-bar-height);
   }
 
   .drawing-board__canvas-wrap {

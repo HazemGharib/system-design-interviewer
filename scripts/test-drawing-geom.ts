@@ -67,8 +67,26 @@ import {
   parseEdgeKey,
   synthesizeFlowsFromDrawing,
   layoutToWalkthroughGraph,
+  routeWalkthroughEdge,
 } from '../src/interactive/solutionFlows';
 import type { ScenarioJson } from '../src/content/types';
+
+function edgePoint(
+  box: { x: number; y: number; w: number; h: number },
+  toward: { x: number; y: number },
+) {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const dx = toward.x - cx;
+  const dy = toward.y - cy;
+  if (dx === 0 && dy === 0) return { x: cx, y: cy };
+  const hx = box.w / 2;
+  const hy = box.h / 2;
+  const sx = dx !== 0 ? hx / Math.abs(dx) : Infinity;
+  const sy = dy !== 0 ? hy / Math.abs(dy) : Infinity;
+  const t = Math.min(sx, sy);
+  return { x: cx + dx * t, y: cy + dy * t };
+}
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const templates = JSON.parse(readFileSync(join(root, 'src/data/templates.json'), 'utf8')) as {
@@ -148,6 +166,53 @@ for (let i = 0; i < laid.blocks.length; i++) {
     const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
     const area = Math.max(0, overlapX) * Math.max(0, overlapY);
     assert.ok(area < 40, `overlap ${a.id}/${b.id} area=${area}`);
+  }
+}
+
+// Cycle edges must not dump the graph into one vertical column
+{
+  const cyclic = layoutToWalkthroughGraph({
+    components: ['client', 'lb', 'websocket', 'router', 'queue', 'db'],
+    edges: [
+      { from: 'client', to: 'lb', label: { ar: 'a', en: 'a' } },
+      { from: 'lb', to: 'websocket', label: { ar: 'b', en: 'b' } },
+      { from: 'websocket', to: 'router', label: { ar: 'c', en: 'c' } },
+      { from: 'router', to: 'websocket', label: { ar: 'back', en: 'back' } },
+      { from: 'router', to: 'queue', label: { ar: 'd', en: 'd' } },
+      { from: 'queue', to: 'db', label: { ar: 'e', en: 'e' } },
+    ],
+    referenceLayout: [
+      { type: 'client', x: 0, y: 40 },
+      { type: 'lb', x: 100, y: 40 },
+      { type: 'websocket', x: 200, y: 40 },
+      { type: 'router', x: 300, y: 40 },
+      { type: 'queue', x: 400, y: 40 },
+      { type: 'db', x: 500, y: 40 },
+    ],
+  }, 'horizontal');
+  const xs = new Set(cyclic.blocks.map(b => Math.round(b.x)));
+  assert.ok(xs.size >= 4, `expected layered x columns, got ${xs.size}: ${[...xs]}`);
+
+  // Routed edges must not cut through intermediate nodes
+  for (const e of cyclic.edges) {
+    const ba = cyclic.blocks.find(b => b.id === e.fromId)!;
+    const bb = cyclic.blocks.find(b => b.id === e.toId)!;
+    const path = routeWalkthroughEdge(ba, bb, cyclic.blocks, edgePoint);
+    assert.ok(path.length >= 2, `path ${e.key}`);
+    const others = cyclic.blocks.filter(b => b.id !== ba.id && b.id !== bb.id);
+    for (let i = 0; i < path.length - 1; i++) {
+      const a = path[i], b = path[i + 1];
+      const steps = 12;
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        const px = a.x + (b.x - a.x) * t;
+        const py = a.y + (b.y - a.y) * t;
+        for (const ob of others) {
+          const hit = px > ob.x + 2 && px < ob.x + ob.w - 2 && py > ob.y + 2 && py < ob.y + ob.h - 2;
+          assert.ok(!hit, `edge ${e.key} hits ${ob.id} at ${px.toFixed(1)},${py.toFixed(1)}`);
+        }
+      }
+    }
   }
 }
 

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback, type ReactNode, type ChangeEvent, type CSSProperties } from 'react';
 import type { Lang, Level, Scenario, Stage, SavedScenarioState, GlobalState, ChecklistItem } from './types';
-import { SCENARIOS, getScenarioById } from './scenarios';
+import { SCENARIO_LIST, getScenarioById, loadScenarioById } from './scenarios';
+import type { ScenarioListItem } from './content/loadContent';
 import { t, localizedText } from './i18n';
 import { ChaosToggle, ChaosIncidentCard } from './components/ChaosMode';
 import { LinkedText } from './components/TermLink';
@@ -260,7 +261,7 @@ function difficultyTone(en: string): 'easy' | 'medium' | 'hard' | 'other' {
   return 'other';
 }
 
-function ScenarioCard({ scenario, lang, onStart }: { scenario: Scenario; lang: Lang; onStart: () => void }) {
+function ScenarioCard({ scenario, lang, onStart }: { scenario: ScenarioListItem; lang: Lang; onStart: () => void }) {
   const tone = difficultyTone(scenario.difficulty.en);
   return (
     <div className="scenario-card">
@@ -286,7 +287,7 @@ function ScenarioPicker({
   lang,
   onStart,
 }: {
-  scenarios: Scenario[];
+  scenarios: ScenarioListItem[];
   lang: Lang;
   onStart: (id: string) => void;
 }) {
@@ -586,8 +587,53 @@ export default function App() {
   const [chaosPref, setChaosPref] = useState(false);
   const [route, setRoute] = useState<AppRoute>(() => parseHash());
   const [routeReturn, setRouteReturn] = useState<string>('');
+  const [scenario, setScenario] = useState<Scenario | null>(() =>
+    currentScenario ? getScenarioById(currentScenario) || null : null,
+  );
+  const [scenarioLoading, setScenarioLoading] = useState(false);
+  const [scenarioLoadError, setScenarioLoadError] = useState<string | null>(null);
 
-  const scenario = currentScenario ? getScenarioById(currentScenario) : null;
+  // Lazy-load scenario JSON when the active id changes (or on resume from localStorage).
+  useEffect(() => {
+    let cancelled = false;
+    if (!currentScenario) {
+      setScenario(null);
+      setScenarioLoading(false);
+      setScenarioLoadError(null);
+      return;
+    }
+    const cached = getScenarioById(currentScenario);
+    if (cached) {
+      setScenario(cached);
+      setScenarioLoading(false);
+      setScenarioLoadError(null);
+      return;
+    }
+    setScenarioLoading(true);
+    setScenarioLoadError(null);
+    loadScenarioById(currentScenario)
+      .then(sc => {
+        if (cancelled) return;
+        if (!sc) {
+          setScenario(null);
+          setScenarioLoadError(currentScenario);
+          setScenarioLoading(false);
+          return;
+        }
+        setScenario(sc);
+        setScenarioLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setScenario(null);
+        setScenarioLoadError(currentScenario);
+        setScenarioLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentScenario]);
+
   const scenarioState = scenario
     ? normalizeScenarioState(scenario, globalState.scenarios[scenario.id], globalState.scenarios[scenario.id]?.level || 'senior')
     : null;
@@ -653,22 +699,34 @@ export default function App() {
   };
 
   const startScenario = (id: string) => {
-    const sc = getScenarioById(id);
-    if (!sc) return;
-    const existing = globalState.scenarios[id]
-      ? normalizeScenarioState(sc, globalState.scenarios[id])
-      : getDefaultScenarioState(sc, 'senior', chaosPref);
-    if (!globalState.scenarios[id]) {
-      existing.chaos.enabled = chaosPref;
-    } else {
-      existing.chaos = { ...existing.chaos, enabled: chaosPref, activeIncidentId: null, deadline: null };
-    }
-    updateGlobalState({
-      currentScenario: id,
-      scenarios: {
-        ...globalState.scenarios,
-        [id]: existing,
-      },
+    setScenarioLoading(true);
+    setScenarioLoadError(null);
+    loadScenarioById(id).then(sc => {
+      if (!sc) {
+        setScenarioLoading(false);
+        setScenarioLoadError(id);
+        return;
+      }
+      setScenario(sc);
+      const existing = globalState.scenarios[id]
+        ? normalizeScenarioState(sc, globalState.scenarios[id])
+        : getDefaultScenarioState(sc, 'senior', chaosPref);
+      if (!globalState.scenarios[id]) {
+        existing.chaos.enabled = chaosPref;
+      } else {
+        existing.chaos = { ...existing.chaos, enabled: chaosPref, activeIncidentId: null, deadline: null };
+      }
+      updateGlobalState({
+        currentScenario: id,
+        scenarios: {
+          ...globalState.scenarios,
+          [id]: existing,
+        },
+      });
+      setScenarioLoading(false);
+    }).catch(() => {
+      setScenarioLoading(false);
+      setScenarioLoadError(id);
     });
   };
 
@@ -766,6 +824,17 @@ export default function App() {
     );
   }
 
+  if (currentScenario && (scenarioLoading || (!scenario && !scenarioLoadError))) {
+    return (
+      <PageContainer lang={lang}>
+        <LangToggle lang={lang} onToggle={toggleLang} />
+        <SoftCard lang={lang}>
+          <LazyFallback />
+        </SoftCard>
+      </PageContainer>
+    );
+  }
+
   if (!scenario || !scenarioState) {
     return (
       <PageContainer lang={lang}>
@@ -774,7 +843,12 @@ export default function App() {
         <SoftCard lang={lang}>
           <ChaosToggle lang={lang} enabled={chaosPref} onToggle={() => setChaosPref(v => !v)} />
           <CardHeader title={t('chooseScenario', lang)} caption={t('chooseScenarioDesc', lang)} />
-          <ScenarioPicker scenarios={SCENARIOS} lang={lang} onStart={startScenario} />
+          {scenarioLoadError && (
+            <BodyText muted>
+              {lang === 'ar' ? 'تعذّر تحميل السيناريو. جرّب مرة أخرى.' : 'Could not load that scenario. Try again.'}
+            </BodyText>
+          )}
+          <ScenarioPicker scenarios={SCENARIO_LIST} lang={lang} onStart={startScenario} />
         </SoftCard>
       </PageContainer>
     );

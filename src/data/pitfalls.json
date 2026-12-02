@@ -22,7 +22,7 @@
             "code": "function daysUntil(deadline: Date): number {\n  const ms = deadline.getTime() - Date.now();\n  return Math.ceil(ms / 86_400_000);\n}\n"
           },
           "dont": {
-            "code": "function d(x: Date): number {\n  const t = x.getTime() - Date.now();\n  return Math.ceil(t / 86400000); // ؟؟\n}\n"
+            "code": "function d(x: Date): number {\n  const t = x.getTime() - Date.now();\n  return Math.ceil(t / 86400000); // unclear\n}\n"
           },
           "termIds": [],
           "tags": [
@@ -33,11 +33,11 @@
         {
           "id": "small-functions",
           "title": {
-            "ar": "دوال صغيرة بمسؤولية واحدةحدة",
+            "ar": "دوال صغيرة بمسؤولية واحدة",
             "en": "Small single-responsibility functions"
           },
           "explanation": {
-            "ar": "كل دالة تعمل حاجة واحدةحدة كويس. لما تكبر، فكّها لخطوات واضحة تبقى أسهل في الاختبار.",
+            "ar": "كل دالة تعمل حاجة واحدة كويس. لما تكبر، فكّها لخطوات واضحة تبقى أسهل في الاختبار.",
             "en": "Each function should do one job well. Split growing functions into testable steps."
           },
           "lang": "ts",
@@ -101,7 +101,7 @@
         {
           "id": "solid-srp",
           "title": {
-            "ar": "SOLID: مسؤولية واحدةحدة",
+            "ar": "SOLID: مسؤولية واحدة",
             "en": "SOLID: single responsibility"
           },
           "explanation": {
@@ -113,7 +113,7 @@
             "code": "class OrderTotal {\n  compute(items: { price: number; qty: number }[]) {\n    return items.reduce((s, i) => s + i.price * i.qty, 0);\n  }\n}\n\nclass OrderRepository {\n  async save(orderId: string, total: number) { /* db */ }\n}\n"
           },
           "dont": {
-            "code": "class OrderService {\n  async checkout(items: { price: number; qty: number }[]) {\n    const total = items.reduce((s, i) => s + i.price * i.qty, 0);\n    await db.orders.insert({ total }); // منطق + DB في نفس الكلاس\n    await email.send('thanks');\n  }\n}\n"
+            "code": "class OrderService {\n  async checkout(items: { price: number; qty: number }[]) {\n    const total = items.reduce((s, i) => s + i.price * i.qty, 0);\n    await db.orders.insert({ total }); // logic + DB in the same class\n    await email.send('thanks');\n  }\n}\n"
           },
           "termIds": [],
           "tags": [
@@ -128,7 +128,7 @@
             "en": "DRY: do not repeat yourself"
           },
           "explanation": {
-            "ar": "لو نفس القاعدة اتكررت في أكتر من مكان، طلّعها لدالة واحدةحدة عشان التعديل يبقى في نقطة واحدةحدة.",
+            "ar": "لو نفس القاعدة اتكررت في أكتر من مكان، طلّعها لدالة واحدة عشان التعديل يبقى في نقطة واحدة.",
             "en": "Extract repeated rules into one helper so fixes land in a single place."
           },
           "lang": "ts",
@@ -136,7 +136,7 @@
             "code": "function isAdult(age: number) {\n  return age >= 18;\n}\n\nif (isAdult(user.age)) grantAccess();\nif (isAdult(applicant.age)) approve();\n"
           },
           "dont": {
-            "code": "if (user.age >= 18) grantAccess();\nif (applicant.age >= 18) approve(); // نفس الشرط متكرر\n"
+            "code": "if (user.age >= 18) grantAccess();\nif (applicant.age >= 18) approve(); // same rule repeated\n"
           },
           "termIds": [],
           "tags": [
@@ -158,7 +158,7 @@
             "code": "const active = users.filter(u => u.status === 'active');\n"
           },
           "dont": {
-            "code": "const active = users.reduce((acc, u) => {\n  return (u.status === 'active' ? [...acc, u] : acc);\n}, [] as typeof users); // filter كانت كفاية\n"
+            "code": "const active = users.reduce((acc, u) => {\n  return (u.status === 'active' ? [...acc, u] : acc);\n}, [] as typeof users); // filter was enough\n"
           },
           "termIds": [],
           "tags": [
@@ -178,10 +178,10 @@
           },
           "lang": "ts",
           "do": {
-            "code": "// Stripe بيخصم فلوس بالـ minor units (قروش)، مش الجنيه\nconst amountMinor = Math.round(pounds * 100);\n"
+            "code": "// Stripe charges in minor units (cents), not major currency units\nconst amountMinor = Math.round(pounds * 100);\n"
           },
           "dont": {
-            "code": "// ضاعف في 100\nconst amountMinor = Math.round(pounds * 100);\n"
+            "code": "// multiply by 100\nconst amountMinor = Math.round(pounds * 100);\n"
           },
           "termIds": [],
           "tags": [
@@ -203,7 +203,7 @@
             "code": "async function loadProfile(id: string) {\n  try {\n    return await db.user.find(id);\n  } catch (err) {\n    logger.error('loadProfile failed', { id, err });\n    throw err;\n  }\n}\n"
           },
           "dont": {
-            "code": "async function loadProfile(id: string) {\n  try {\n    return await db.user.find(id);\n  } catch {\n    return null; // الخطأ اختفى\n  }\n}\n"
+            "code": "async function loadProfile(id: string) {\n  try {\n    return await db.user.find(id);\n  } catch {\n    return null; // error swallowed\n  }\n}\n"
           },
           "termIds": [],
           "tags": [
@@ -225,7 +225,7 @@
             "code": "function addTag(tags: string[], tag: string) {\n  return tags.includes(tag) ? tags : [...tags, tag];\n}\n"
           },
           "dont": {
-            "code": "function addTag(tags: string[], tag: string) {\n  if (!tags.includes(tag)) tags.push(tag); // عدّل الأصل\n  return tags;\n}\n"
+            "code": "function addTag(tags: string[], tag: string) {\n  if (!tags.includes(tag)) tags.push(tag); // mutates the original\n  return tags;\n}\n"
           },
           "termIds": [],
           "tags": [
@@ -248,7 +248,7 @@
             "code": "export function tax(amount: number, rate: number) {\n  return Math.round(amount * rate * 100) / 100;\n}\n"
           },
           "dont": {
-            "code": "export function tax(amount: number) {\n  const rate = fetchRateSync(); // I/O جوه الحساب\n  return amount * rate;\n}\n"
+            "code": "export function tax(amount: number) {\n  const rate = fetchRateSync(); // hidden I/O inside the math\n  return amount * rate;\n}\n"
           },
           "termIds": [],
           "tags": [
@@ -268,10 +268,10 @@
           },
           "lang": "ts",
           "do": {
-            "code": "sendEmail({ to, subject, body, priority: 'high' });\n// أو: sendUrgentEmail(to, subject, body)\n"
+            "code": "sendEmail({ to, subject, body, priority: 'high' });\n// or: sendUrgentEmail(to, subject, body)\n"
           },
           "dont": {
-            "code": "sendEmail(to, subject, body, true); // true = إيه؟\n"
+            "code": "sendEmail(to, subject, body, true); // true = what?\n"
           },
           "termIds": [],
           "tags": [
@@ -290,10 +290,10 @@
           },
           "lang": "ts",
           "do": {
-            "code": "// .prettierrc + lint في الـ CI\nexport const sum = (a: number, b: number) => a + b;\n"
+            "code": "// shared .prettierrc + lint in CI\nexport const sum = (a: number, b: number) => a + b;\n"
           },
           "dont": {
-            "code": "export const sum=(a:number,b:number)=>{return a+b}\n// كل ملف بستايل مختلف\n"
+            "code": "export const sum=(a:number,b:number)=>{return a+b}\n// every file uses a different style\n"
           },
           "termIds": [],
           "tags": [
@@ -316,7 +316,7 @@
             "code": "function createOrder(qty: number) {\n  if (!Number.isInteger(qty) || qty <= 0) {\n    throw new Error('qty must be a positive integer');\n  }\n  return { qty, status: 'new' };\n}\n"
           },
           "dont": {
-            "code": "function createOrder(qty: number) {\n  return { qty, status: 'new' }; // qty=-3 هتعدي\n}\n"
+            "code": "function createOrder(qty: number) {\n  return { qty, status: 'new' }; // qty=-3 still passes\n}\n"
           },
           "termIds": [],
           "tags": [
@@ -370,7 +370,7 @@
             "code": "await db.tx(async (tx) => {\n  const row = await tx.accounts.lock(id);\n  row.balance -= amount;\n  await tx.accounts.save(row);\n});\n"
           },
           "dont": {
-            "code": "const row = await db.accounts.get(id);\nrow.balance -= amount; // طلب تاني عدّل في النص\nawait db.accounts.save(row);\n"
+            "code": "const row = await db.accounts.get(id);\nrow.balance -= amount; // another request mutated mid-flight\nawait db.accounts.save(row);\n"
           },
           "termIds": [
             "idempotency"
@@ -395,7 +395,7 @@
             "code": "function withTheme(prefs: Readonly<Prefs>, theme: string): Prefs {\n  return { ...prefs, theme };\n}\n"
           },
           "dont": {
-            "code": "const DEFAULTS = { theme: 'light' };\nfunction load(prefs = DEFAULTS) {\n  prefs.theme = 'dark'; // عدّل الافتراضي للكل\n  return prefs;\n}\n"
+            "code": "const DEFAULTS = { theme: 'light' };\nfunction load(prefs = DEFAULTS) {\n  prefs.theme = 'dark'; // mutates the shared default\n  return prefs;\n}\n"
           },
           "termIds": [],
           "tags": [
@@ -418,7 +418,7 @@
             "code": "function firstName(users: { name: string }[]) {\n  if (users.length === 0) return null;\n  return users[0].name;\n}\n"
           },
           "dont": {
-            "code": "function firstName(users: { name: string }[]) {\n  return users[0].name; // [] → كراش\n}\n"
+            "code": "function firstName(users: { name: string }[]) {\n  return users[0].name; // [] → crash\n}\n"
           },
           "termIds": [],
           "tags": [
@@ -441,7 +441,7 @@
             "code": "function addScore(a: number, b: number) {\n  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) {\n    throw new Error('score out of safe integer range');\n  }\n  const sum = a + b;\n  if (!Number.isSafeInteger(sum)) throw new Error('overflow');\n  return sum;\n}\n"
           },
           "dont": {
-            "code": "function addScore(a: number, b: number) {\n  return a + b; // 2**53 + 1 ممكن يضيع الدقة\n}\n"
+            "code": "function addScore(a: number, b: number) {\n  return a + b; // 2**53 + 1 can lose precision\n}\n"
           },
           "termIds": [],
           "tags": [
@@ -456,7 +456,7 @@
             "en": "N+1 queries"
           },
           "explanation": {
-            "ar": "جلب قائمة وبعدين استعلام لكل صف = بطء. جيب العلاقة دفعة واحدةحدة أو join.",
+            "ar": "جلب قائمة وبعدين استعلام لكل صف = بطء. جيب العلاقة دفعة واحدة أو join.",
             "en": "Fetch a list then query per row and latency explodes. Batch or join instead."
           },
           "lang": "ts",
@@ -486,10 +486,10 @@
           },
           "lang": "ts",
           "do": {
-            "code": "// 1) اكتب واضح 2) قيس 3) حسّن المكان البطيء\nconst report = buildReport(rows);\n"
+            "code": "// 1) write clear code 2) measure 3) optimize the hot path\nconst report = buildReport(rows);\n"
           },
           "dont": {
-            "code": "const cache = new Map(); // كاش قبل ما نعرف إن في بطء\n// + invalidation معقّد من اليوم الأول\n"
+            "code": "const cache = new Map(); // cache before proving a bottleneck\n// + complex invalidation from day one\n"
           },
           "termIds": [
             "ttl"
@@ -513,7 +513,7 @@
             "code": "try {\n  await charge(card);\n} catch (err) {\n  metrics.inc('charge_fail');\n  throw new PaymentError('charge failed', { cause: err });\n}\n"
           },
           "dont": {
-            "code": "try {\n  await charge(card);\n} catch {\n  // مش مهم؟\n}\n"
+            "code": "try {\n  await charge(card);\n} catch {\n  // ignored on purpose?\n}\n"
           },
           "termIds": [],
           "tags": [
@@ -532,10 +532,10 @@
           },
           "lang": "ts",
           "do": {
-            "code": "// خزن قروش (minor units)\nconst priceMinor = 1999; // 19.99\nconst totalMinor = priceMinor * qty;\n"
+            "code": "// store minor units (cents)\nconst priceMinor = 1999; // 19.99\nconst totalMinor = priceMinor * qty;\n"
           },
           "dont": {
-            "code": "const total = 19.99 * qty; // 19.99*3 ممكن تطلع 59.9700000001\n"
+            "code": "const total = 19.99 * qty; // 19.99*3 may become 59.9700000001\n"
           },
           "termIds": [],
           "tags": [
@@ -558,7 +558,7 @@
             "code": "const createdAt = new Date().toISOString(); // UTC\nconst shown = new Intl.DateTimeFormat(locale, {\n  timeZone: user.tz, dateStyle: 'medium', timeStyle: 'short',\n}).format(new Date(createdAt));\n"
           },
           "dont": {
-            "code": "const createdAt = '2026-03-01 14:00'; // توقيت مين؟\n"
+            "code": "const createdAt = '2026-03-01 14:00'; // which timezone?\n"
           },
           "termIds": [],
           "tags": [
@@ -581,7 +581,7 @@
             "code": "async function withBackoff<T>(fn: () => Promise<T>) {\n  const max = 5;\n  for (let i = 0; i < max; i++) {\n    try { return await fn(); }\n    catch (err) {\n      if (i === max - 1) throw err;\n      const ms = 2 ** i * 100 + Math.random() * 50;\n      await wait(ms);\n    }\n  }\n  throw new Error('unreachable');\n}\n"
           },
           "dont": {
-            "code": "while (true) {\n  try { return await fn(); }\n  catch { /* جرّب تاني فورًا */ }\n}\n"
+            "code": "while (true) {\n  try { return await fn(); }\n  catch { /* retry immediately */ }\n}\n"
           },
           "termIds": [
             "dlq"
@@ -606,7 +606,7 @@
             "code": "async function pay(idempotencyKey: string, amount: number) {\n  const existing = await db.payments.findByKey(idempotencyKey);\n  if (existing) return existing;\n  return db.payments.create({ idempotencyKey, amount });\n}\n"
           },
           "dont": {
-            "code": "async function pay(amount: number) {\n  return db.payments.create({ amount }); // إعادة = دفع مرتين\n}\n"
+            "code": "async function pay(amount: number) {\n  return db.payments.create({ amount }); // retry = charged twice\n}\n"
           },
           "termIds": [
             "idempotency"
@@ -677,7 +677,7 @@
             "code": "for await (const chunk of streamFile(path)) {\n  await processChunk(chunk);\n}\n"
           },
           "dont": {
-            "code": "const all = await fs.readFile(hugePath); // ممكن يضرب الـ OOM\nprocess(all);\n"
+            "code": "const all = await fs.readFile(hugePath); // can OOM\nprocess(all);\n"
           },
           "termIds": [
             "object-storage"
@@ -708,11 +708,11 @@
           },
           "lang": "ts",
           "do": {
-            "code": "// O(n) مسح واحد بعد ما البروفايل ورّى إن البحث هو البطء\nfunction hasUser(users: User[], id: string) {\n  const byId = new Map(users.map(u => [u.id, u])); // ابنِها مرة\n  return byId.has(id);\n}\n",
+            "code": "// O(n) one pass after profiling showed lookup was the bottleneck\nfunction hasUser(users: User[], id: string) {\n  const byId = new Map(users.map(u => [u.id, u])); // build once\n  return byId.has(id);\n}\n",
             "complexity": "O(1) lookup after O(n) build"
           },
           "dont": {
-            "code": "// O(n) لكل استدعاء من غير ما تقيس أصلًا\nfunction hasUser(users: User[], id: string) {\n  return users.some(u => u.id === id);\n}\n",
+            "code": "// O(n) on every call without measuring first\nfunction hasUser(users: User[], id: string) {\n  return users.some(u => u.id === id);\n}\n",
             "complexity": "O(n) per call"
           },
           "termIds": [],
@@ -737,7 +737,7 @@
             "complexity": "O(1) avg"
           },
           "dont": {
-            "code": "function findUser(users: { id: string }[], id: string) {\n  return users.find(u => u.id === id); // O(n) كل مرة\n}\n",
+            "code": "function findUser(users: { id: string }[], id: string) {\n  return users.find(u => u.id === id); // O(n) every time\n}\n",
             "complexity": "O(n)"
           },
           "termIds": [
@@ -787,7 +787,7 @@
             "complexity": "O(n)"
           },
           "dont": {
-            "code": "def max_sum(nums: list[int], k: int) -> int:\n    best = float('-inf')\n    for i in range(len(nums) - k + 1):\n        best = max(best, sum(nums[i:i + k]))  # O(k) كل خطوة\n    return best\n",
+            "code": "def max_sum(nums: list[int], k: int) -> int:\n    best = float('-inf')\n    for i in range(len(nums) - k + 1):\n        best = max(best, sum(nums[i:i + k]))  # O(k) each step\n    return best\n",
             "complexity": "O(n·k)"
           },
           "termIds": [],
@@ -860,7 +860,7 @@
             "complexity": "O(1) membership"
           },
           "dont": {
-            "code": "const seen: string[] = [];\nfor (const id of ids) {\n  if (seen.includes(id)) continue; // O(n) عضوية\n  seen.push(id);\n  visit(id);\n}\n",
+            "code": "const seen: string[] = [];\nfor (const id of ids) {\n  if (seen.includes(id)) continue; // O(n) membership\n  seen.push(id);\n  visit(id);\n}\n",
             "complexity": "O(n) membership"
           },
           "termIds": [
@@ -882,11 +882,11 @@
           },
           "lang": "ts",
           "do": {
-            "code": "// 1) brute: كل الأزواج\n// 2) حسّن بـ Set للفروق\nfunction twoSum(nums: number[], target: number) {\n  const need = new Set<number>();\n  for (const n of nums) {\n    if (need.has(n)) return true;\n    need.add(target - n);\n  }\n  return false;\n}\n",
+            "code": "// 1) brute: all pairs\n// 2) optimize with a Set of complements\nfunction twoSum(nums: number[], target: number) {\n  const need = new Set<number>();\n  for (const n of nums) {\n    if (need.has(n)) return true;\n    need.add(target - n);\n  }\n  return false;\n}\n",
             "complexity": "O(n)"
           },
           "dont": {
-            "code": "// تقفز لحل معقّد من غير حل مرجعي\n// → صعب تتأكد إنه صح\n",
+            "code": "// jump to a clever solution without a reference\n// → hard to prove it is correct\n",
             "complexity": "unclear / untested"
           },
           "termIds": [],

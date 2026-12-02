@@ -1839,10 +1839,16 @@ body.sheet-open .floating-bar {
   cursor: pointer;
 }
 
+.pitfall-code__body {
+  position: relative;
+  min-width: 0;
+}
+
 .pitfall-code__pre {
   margin: 0;
   padding: 12px;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   font-size: 0.78rem;
   line-height: 1.5;
@@ -1850,11 +1856,39 @@ body.sheet-open .floating-bar {
   background: var(--bg-elevated);
   unicode-bidi: isolate;
   text-align: left;
+  scrollbar-width: thin;
 }
 
 .pitfall-code__pre code {
   font-family: inherit;
   white-space: pre;
+}
+
+.pitfall-code__pre.is-wrap code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.pitfall-code.is-scrollable .pitfall-code__body::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 22px;
+  width: 28px;
+  background: linear-gradient(to left, var(--bg-elevated), transparent);
+}
+
+.pitfall-code__hint {
+  margin: 0;
+  padding: 4px 10px 8px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  border-top: 1px dashed var(--border-subtle);
 }
 
 .pitfall-related {

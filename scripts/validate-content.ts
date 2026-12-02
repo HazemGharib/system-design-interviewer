@@ -429,6 +429,19 @@ if (!existsSync(pitfallsPath)) {
         if (!entry.do.code.trim() || !entry.dont.code.trim()) {
           fail(`pitfalls item "${entry.id}" needs non-empty do/dont code`);
         }
+        const arabicInCode = /[\u0600-\u06FF]/;
+        if (arabicInCode.test(entry.do.code)) {
+          fail(`pitfalls item "${entry.id}" do.code must not contain Arabic (keep comments in English)`);
+        }
+        if (arabicInCode.test(entry.dont.code)) {
+          fail(`pitfalls item "${entry.id}" dont.code must not contain Arabic (keep comments in English)`);
+        }
+        for (const field of ['title', 'explanation'] as const) {
+          const ar = entry[field].ar;
+          if (ar.includes('واحدةحدة')) {
+            fail(`pitfalls item "${entry.id}" ${field}.ar contains typo "واحدةحدة" (use "واحدة")`);
+          }
+        }
       }
     }
   }

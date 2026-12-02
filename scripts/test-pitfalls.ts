@@ -52,10 +52,15 @@ const all = allPitfallItems(data);
 const ids = new Set(all.map(i => i.id));
 assert.equal(ids.size, all.length);
 
+const arabicRe = /[\u0600-\u06FF]/;
 for (const section of data.sections) {
   for (const item of section.items) {
     assert.ok(item.do.code.trim().length > 0);
     assert.ok(item.dont.code.trim().length > 0);
+    assert.ok(!arabicRe.test(item.do.code), `${item.id} do.code has Arabic`);
+    assert.ok(!arabicRe.test(item.dont.code), `${item.id} dont.code has Arabic`);
+    assert.ok(!item.title.ar.includes('واحدةحدة'), `${item.id} title typo`);
+    assert.ok(!item.explanation.ar.includes('واحدةحدة'), `${item.id} explanation typo`);
     if (section.id === 'algorithms') {
       assert.ok(item.do.complexity);
       assert.ok(item.dont.complexity);

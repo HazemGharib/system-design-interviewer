@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Lang } from '../types';
 import type { PitfallItemJson, PitfallsJson } from '../content/types';
 import { getGlossaryTerm, loadPitfalls } from '../content/loadContent';
@@ -49,6 +49,9 @@ const UI = {
   results: { ar: 'نتيجة', en: 'results' },
   complexity: { ar: 'التعقيد', en: 'Complexity' },
   openItem: { ar: 'افتح', en: 'Open' },
+  wrapOn: { ar: 'لف السطر', en: 'Wrap' },
+  wrapOff: { ar: 'تمرير', en: 'Scroll' },
+  scrollHint: { ar: 'اسحب يمين عشان تشوف باقي الكود', en: 'Swipe sideways for the rest of the code' },
 } as const;
 
 const btn: CSSProperties = {
@@ -295,6 +298,7 @@ function PitfallCard({
       <div className="pitfall-duo">
         <CodeBlock
           tone="do"
+          uiLang={lang}
           label={localizedText(UI.doThis, lang)}
           code={item.do.code}
           complexity={item.do.complexity}
@@ -305,6 +309,7 @@ function PitfallCard({
         />
         <CodeBlock
           tone="dont"
+          uiLang={lang}
           label={localizedText(UI.dontThis, lang)}
           code={item.dont.code}
           complexity={item.dont.complexity}
@@ -347,6 +352,7 @@ function PitfallCard({
 
 function CodeBlock({
   tone,
+  uiLang,
   label,
   code,
   complexity,
@@ -356,6 +362,7 @@ function CodeBlock({
   onCopy,
 }: {
   tone: 'do' | 'dont';
+  uiLang: Lang;
   label: string;
   code: string;
   complexity?: string;
@@ -364,8 +371,29 @@ function CodeBlock({
   copyLabel: string;
   onCopy: () => void;
 }) {
+  const [wrap, setWrap] = useState(false);
+  const [canScroll, setCanScroll] = useState(false);
+  const preRef = useRef<HTMLPreElement>(null);
+
+  useEffect(() => {
+    const el = preRef.current;
+    if (!el || wrap) {
+      setCanScroll(false);
+      return;
+    }
+    const measure = () => setCanScroll(el.scrollWidth > el.clientWidth + 2);
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [code, wrap]);
+
   return (
-    <div className={`pitfall-code pitfall-code--${tone}`}>
+    <div className={`pitfall-code pitfall-code--${tone}${wrap ? ' is-wrap' : ''}${canScroll ? ' is-scrollable' : ''}`}>
       <div className="pitfall-code__head">
         <strong>{label}</strong>
         <div className="pitfall-code__meta">
@@ -373,12 +401,33 @@ function CodeBlock({
           {complexity && (
             <span className="pitfall-code__cx">{complexityLabel}: {complexity}</span>
           )}
+          <button
+            type="button"
+            className="pitfall-code__copy"
+            aria-pressed={wrap}
+            onClick={() => setWrap(v => !v)}
+          >
+            {wrap ? localizedText(UI.wrapOff, uiLang) : localizedText(UI.wrapOn, uiLang)}
+          </button>
           <button type="button" className="pitfall-code__copy" onClick={onCopy}>
             {copyLabel}
           </button>
         </div>
       </div>
-      <pre dir="ltr" className="pitfall-code__pre"><code>{code}</code></pre>
+      <div className="pitfall-code__body">
+        <pre
+          ref={preRef}
+          dir="ltr"
+          className={`pitfall-code__pre${wrap ? ' is-wrap' : ''}`}
+        >
+          <code>{code}</code>
+        </pre>
+        {canScroll && !wrap && (
+          <p className="pitfall-code__hint">
+            {localizedText(UI.scrollHint, uiLang)}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

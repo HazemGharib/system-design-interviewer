@@ -1,0 +1,996 @@
+{
+  "sections": [
+    {
+      "id": "clean-code",
+      "title": {
+        "ar": "نصائح الكود النضيف",
+        "en": "Clean Code Tips"
+      },
+      "items": [
+        {
+          "id": "meaningful-names",
+          "title": {
+            "ar": "أسماء واضحة",
+            "en": "Meaningful names"
+          },
+          "explanation": {
+            "ar": "الاسم الكويس بيقول إيه الوظيفة من غير ما تقرأ التنفيذ. اختصر التعليقات الزايدة بإنك تسمّي الحاجات صح.",
+            "en": "A good name states the role without reading the body. Prefer clear names over vague comments."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function daysUntil(deadline: Date): number {\n  const ms = deadline.getTime() - Date.now();\n  return Math.ceil(ms / 86_400_000);\n}\n"
+          },
+          "dont": {
+            "code": "function d(x: Date): number {\n  const t = x.getTime() - Date.now();\n  return Math.ceil(t / 86400000); // ؟؟\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "naming",
+            "readability"
+          ]
+        },
+        {
+          "id": "small-functions",
+          "title": {
+            "ar": "دوال صغيرة بمسؤولية واحدةحدة",
+            "en": "Small single-responsibility functions"
+          },
+          "explanation": {
+            "ar": "كل دالة تعمل حاجة واحدةحدة كويس. لما تكبر، فكّها لخطوات واضحة تبقى أسهل في الاختبار.",
+            "en": "Each function should do one job well. Split growing functions into testable steps."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function validateEmail(email: string): boolean {\n  return /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email);\n}\n\nfunction sendWelcome(email: string) {\n  if (!validateEmail(email)) throw new Error('invalid email');\n  // send…\n}\n"
+          },
+          "dont": {
+            "code": "function handleSignup(raw: string) {\n  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(raw)) throw new Error('bad');\n  // validate password, create user, send email, log analytics…\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "srp",
+            "functions"
+          ]
+        },
+        {
+          "id": "early-return",
+          "title": {
+            "ar": "ارجع بدري بدل التعشيش",
+            "en": "Early return instead of deep nesting"
+          },
+          "explanation": {
+            "ar": "حارس الشروط في الأول بيخلّي المسار السعيد مسطّح وواضح، مش أهرامات if جوه if.",
+            "en": "Guard clauses flatten the happy path so you are not buried in nested ifs."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function discount(user: { active: boolean; orders: number }) {\n  if (!user.active) return 0;\n  if (user.orders < 5) return 0.05;\n  return 0.1;\n}\n"
+          },
+          "dont": {
+            "code": "function discount(user: { active: boolean; orders: number }) {\n  let d = 0;\n  if (user.active) {\n    if (user.orders >= 5) {\n      d = 0.1;\n    } else {\n      d = 0.05;\n    }\n  }\n  return d;\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "guard",
+            "nesting"
+          ]
+        },
+        {
+          "id": "no-magic-numbers",
+          "title": {
+            "ar": "ممنوع الأرقام السحرية",
+            "en": "No magic numbers"
+          },
+          "explanation": {
+            "ar": "سمّي الثوابت بأسماء توضح المعنى والوحدة. الرقم لوحده بيضيع المعنى بعد أسبوعين.",
+            "en": "Name constants so the unit and meaning stay obvious weeks later."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "const MAX_RETRIES = 3;\nconst RETRY_DELAY_MS = 250;\n\nasync function fetchWithRetry(url: string) {\n  for (let i = 0; i < MAX_RETRIES; i++) {\n    try { return await fetch(url); }\n    catch { await wait(RETRY_DELAY_MS * (i + 1)); }\n  }\n  throw new Error('exhausted retries');\n}\n"
+          },
+          "dont": {
+            "code": "async function fetchWithRetry(url: string) {\n  for (let i = 0; i < 3; i++) {\n    try { return await fetch(url); }\n    catch { await wait(250 * (i + 1)); }\n  }\n  throw new Error('fail');\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "constants"
+          ]
+        },
+        {
+          "id": "solid-srp",
+          "title": {
+            "ar": "SOLID: مسؤولية واحدةحدة",
+            "en": "SOLID: single responsibility"
+          },
+          "explanation": {
+            "ar": "افصل التخزين عن منطق الأعمال. كده تقدر تبدّل قاعدة البيانات من غير ما تكسر الحسابات.",
+            "en": "Separate persistence from business rules so storage can change without breaking logic."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "class OrderTotal {\n  compute(items: { price: number; qty: number }[]) {\n    return items.reduce((s, i) => s + i.price * i.qty, 0);\n  }\n}\n\nclass OrderRepository {\n  async save(orderId: string, total: number) { /* db */ }\n}\n"
+          },
+          "dont": {
+            "code": "class OrderService {\n  async checkout(items: { price: number; qty: number }[]) {\n    const total = items.reduce((s, i) => s + i.price * i.qty, 0);\n    await db.orders.insert({ total }); // منطق + DB في نفس الكلاس\n    await email.send('thanks');\n  }\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "solid",
+            "srp"
+          ]
+        },
+        {
+          "id": "dry",
+          "title": {
+            "ar": "DRY: متكررش نفس المنطق",
+            "en": "DRY: do not repeat yourself"
+          },
+          "explanation": {
+            "ar": "لو نفس القاعدة اتكررت في أكتر من مكان، طلّعها لدالة واحدةحدة عشان التعديل يبقى في نقطة واحدةحدة.",
+            "en": "Extract repeated rules into one helper so fixes land in a single place."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function isAdult(age: number) {\n  return age >= 18;\n}\n\nif (isAdult(user.age)) grantAccess();\nif (isAdult(applicant.age)) approve();\n"
+          },
+          "dont": {
+            "code": "if (user.age >= 18) grantAccess();\nif (applicant.age >= 18) approve(); // نفس الشرط متكرر\n"
+          },
+          "termIds": [],
+          "tags": [
+            "dry"
+          ]
+        },
+        {
+          "id": "kiss",
+          "title": {
+            "ar": "KISS: أبسط حل شغال",
+            "en": "KISS: keep it simple"
+          },
+          "explanation": {
+            "ar": "متبنيش تجريد معقّد قبل ما تحتاجُه. الحل البسيط الواضح بيتصان أسهل.",
+            "en": "Avoid clever abstractions until you need them. Simple code is easier to maintain."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "const active = users.filter(u => u.status === 'active');\n"
+          },
+          "dont": {
+            "code": "const active = users.reduce((acc, u) => {\n  return (u.status === 'active' ? [...acc, u] : acc);\n}, [] as typeof users); // filter كانت كفاية\n"
+          },
+          "termIds": [],
+          "tags": [
+            "kiss",
+            "simplicity"
+          ]
+        },
+        {
+          "id": "why-comments",
+          "title": {
+            "ar": "التعليق يشرح ليه مش إيه",
+            "en": "Comments explain why, not what"
+          },
+          "explanation": {
+            "ar": "الكود بيقول إيه بيحصل. التعليق للكونتكست: قرار تجاري، قيد من الـ API، أو حل لباج نادر.",
+            "en": "Code shows what happens. Comments carry context: business rules, API quirks, rare bug fixes."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "// Stripe بيخصم فلوس بالـ minor units (قروش)، مش الجنيه\nconst amountMinor = Math.round(pounds * 100);\n"
+          },
+          "dont": {
+            "code": "// ضاعف في 100\nconst amountMinor = Math.round(pounds * 100);\n"
+          },
+          "termIds": [],
+          "tags": [
+            "comments"
+          ]
+        },
+        {
+          "id": "error-handling",
+          "title": {
+            "ar": "تعامل مع الأخطاء بصراحة",
+            "en": "Handle errors explicitly"
+          },
+          "explanation": {
+            "ar": "متبلعش الاستثناءات. سجّل، رجّع خطأ مفهوم، وخلّي المستدعي يقرر.",
+            "en": "Do not swallow exceptions. Log, return a clear error, and let the caller decide."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "async function loadProfile(id: string) {\n  try {\n    return await db.user.find(id);\n  } catch (err) {\n    logger.error('loadProfile failed', { id, err });\n    throw err;\n  }\n}\n"
+          },
+          "dont": {
+            "code": "async function loadProfile(id: string) {\n  try {\n    return await db.user.find(id);\n  } catch {\n    return null; // الخطأ اختفى\n  }\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "errors"
+          ]
+        },
+        {
+          "id": "immutability",
+          "title": {
+            "ar": "فضّل عدم التعديل على البيانات",
+            "en": "Prefer immutability"
+          },
+          "explanation": {
+            "ar": "نسخ محدّثة بدل تعديل نفس المصفوفة بيمنع آثار جانبية غامضة بين الكومبوننتس.",
+            "en": "Return updated copies instead of mutating shared arrays to avoid sneaky side effects."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function addTag(tags: string[], tag: string) {\n  return tags.includes(tag) ? tags : [...tags, tag];\n}\n"
+          },
+          "dont": {
+            "code": "function addTag(tags: string[], tag: string) {\n  if (!tags.includes(tag)) tags.push(tag); // عدّل الأصل\n  return tags;\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "immutability",
+            "state"
+          ]
+        },
+        {
+          "id": "pure-helpers",
+          "title": {
+            "ar": "خلّي الحسابات نقية قدر الإمكان",
+            "en": "Keep helpers pure when you can"
+          },
+          "explanation": {
+            "ar": "دالة نقية: نفس المدخل → نفس الناتج، من غير I/O خفي. دي أسهل في التيست.",
+            "en": "A pure helper maps input to output with no hidden I/O — much easier to test."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "export function tax(amount: number, rate: number) {\n  return Math.round(amount * rate * 100) / 100;\n}\n"
+          },
+          "dont": {
+            "code": "export function tax(amount: number) {\n  const rate = fetchRateSync(); // I/O جوه الحساب\n  return amount * rate;\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "pure",
+            "testing"
+          ]
+        },
+        {
+          "id": "boolean-params",
+          "title": {
+            "ar": "اتجنب الباراميتر البوليان الغامض",
+            "en": "Avoid boolean flag parameters"
+          },
+          "explanation": {
+            "ar": "فلاغ true/false في التوقيع بيخلّي الاستدعاء مبهم. استخدم أسماء صريحة أو كائنين سلوك.",
+            "en": "A bare true/false at the call site hides intent. Prefer named options or separate functions."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "sendEmail({ to, subject, body, priority: 'high' });\n// أو: sendUrgentEmail(to, subject, body)\n"
+          },
+          "dont": {
+            "code": "sendEmail(to, subject, body, true); // true = إيه؟\n"
+          },
+          "termIds": [],
+          "tags": [
+            "api-design"
+          ]
+        },
+        {
+          "id": "consistent-formatting",
+          "title": {
+            "ar": "اتساق الأسلوب عبر المشروع",
+            "en": "Consistent style across the project"
+          },
+          "explanation": {
+            "ar": "فورماتر موحّد (Prettier/oxfmt) بيوفر مراجعات على المسافات والفواصل ويركّز النقاش على المنطق.",
+            "en": "A shared formatter stops style bikeshedding so reviews focus on behavior."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "// .prettierrc + lint في الـ CI\nexport const sum = (a: number, b: number) => a + b;\n"
+          },
+          "dont": {
+            "code": "export const sum=(a:number,b:number)=>{return a+b}\n// كل ملف بستايل مختلف\n"
+          },
+          "termIds": [],
+          "tags": [
+            "style",
+            "tooling"
+          ]
+        },
+        {
+          "id": "fail-fast-validation",
+          "title": {
+            "ar": "افشل بدري على المدخلات الغلط",
+            "en": "Fail fast on bad input"
+          },
+          "explanation": {
+            "ar": "تحقق من المدخلات عند الحدود. متكملش حسابات على بيانات بايظة وتكتشف الغلط في الآخر.",
+            "en": "Validate at the boundary. Do not compute on bad data and discover it at the end."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function createOrder(qty: number) {\n  if (!Number.isInteger(qty) || qty <= 0) {\n    throw new Error('qty must be a positive integer');\n  }\n  return { qty, status: 'new' };\n}\n"
+          },
+          "dont": {
+            "code": "function createOrder(qty: number) {\n  return { qty, status: 'new' }; // qty=-3 هتعدي\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "validation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pitfalls",
+      "title": {
+        "ar": "أخطاء شائعة",
+        "en": "Common Pitfalls"
+      },
+      "items": [
+        {
+          "id": "off-by-one",
+          "title": {
+            "ar": "خطأ الـ off-by-one",
+            "en": "Off-by-one errors"
+          },
+          "explanation": {
+            "ar": "الحلقات والشريحات بتخطئ بسهولة في الحد. اختبر الطول صفر وواحد والحافة الأخيرة.",
+            "en": "Loops and slices miss edges easily. Test length 0, 1, and the last index."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "for (let i = 0; i < items.length; i++) {\n  process(items[i]);\n}\nconst last = items.at(-1);\n"
+          },
+          "dont": {
+            "code": "for (let i = 0; i <= items.length; i++) {\n  process(items[i]); // items[length] = undefined\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "loops",
+            "edges"
+          ]
+        },
+        {
+          "id": "race-conditions",
+          "title": {
+            "ar": "ظروف تسابق (race conditions)",
+            "en": "Race conditions"
+          },
+          "explanation": {
+            "ar": "قراءة-بعدين-كتابة من غير قفل/معاملة ممكن تخلّي اتطنين يكتبوا فوق بعض. استخدم ذرّية أو طوابير.",
+            "en": "Read-then-write without locking/transactions lets two writers clobber each other. Use atomicity or queues."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "await db.tx(async (tx) => {\n  const row = await tx.accounts.lock(id);\n  row.balance -= amount;\n  await tx.accounts.save(row);\n});\n"
+          },
+          "dont": {
+            "code": "const row = await db.accounts.get(id);\nrow.balance -= amount; // طلب تاني عدّل في النص\nawait db.accounts.save(row);\n"
+          },
+          "termIds": [
+            "idempotency"
+          ],
+          "tags": [
+            "concurrency",
+            "async"
+          ]
+        },
+        {
+          "id": "mutating-shared-state",
+          "title": {
+            "ar": "تعديل حالة مشتركة",
+            "en": "Mutating shared state"
+          },
+          "explanation": {
+            "ar": "كائن مشترك بيتعدل من أكتر من مكان بيخلّي الباجز عشوائية. انسخ أو اعزل الملكية.",
+            "en": "Shared mutable objects cause flaky bugs. Copy or make ownership explicit."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function withTheme(prefs: Readonly<Prefs>, theme: string): Prefs {\n  return { ...prefs, theme };\n}\n"
+          },
+          "dont": {
+            "code": "const DEFAULTS = { theme: 'light' };\nfunction load(prefs = DEFAULTS) {\n  prefs.theme = 'dark'; // عدّل الافتراضي للكل\n  return prefs;\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "state",
+            "mutation"
+          ]
+        },
+        {
+          "id": "ignore-null-empty",
+          "title": {
+            "ar": "تجاهل null والقوائم الفاضية",
+            "en": "Ignoring null / empty cases"
+          },
+          "explanation": {
+            "ar": "افترض دايمًا إن البيانات ممكن تبقى فاضية. حارس بسيط بيمنع كراش على الإنتاج.",
+            "en": "Always assume data can be empty. A simple guard prevents production crashes."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function firstName(users: { name: string }[]) {\n  if (users.length === 0) return null;\n  return users[0].name;\n}\n"
+          },
+          "dont": {
+            "code": "function firstName(users: { name: string }[]) {\n  return users[0].name; // [] → كراش\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "null",
+            "edges"
+          ]
+        },
+        {
+          "id": "ignore-overflow",
+          "title": {
+            "ar": "تجاهل السالب والـ overflow",
+            "en": "Ignoring negatives and overflow"
+          },
+          "explanation": {
+            "ar": "الأرقام الكبيرة والسالبة بتكسر الحسابات الصامتة. استخدم أنواع مناسبة وحدود واضحة.",
+            "en": "Large and negative numbers break silent arithmetic. Use suitable types and explicit bounds."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function addScore(a: number, b: number) {\n  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) {\n    throw new Error('score out of safe integer range');\n  }\n  const sum = a + b;\n  if (!Number.isSafeInteger(sum)) throw new Error('overflow');\n  return sum;\n}\n"
+          },
+          "dont": {
+            "code": "function addScore(a: number, b: number) {\n  return a + b; // 2**53 + 1 ممكن يضيع الدقة\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "numbers",
+            "overflow"
+          ]
+        },
+        {
+          "id": "n-plus-one",
+          "title": {
+            "ar": "استعلامات N+1",
+            "en": "N+1 queries"
+          },
+          "explanation": {
+            "ar": "جلب قائمة وبعدين استعلام لكل صف = بطء. جيب العلاقة دفعة واحدةحدة أو join.",
+            "en": "Fetch a list then query per row and latency explodes. Batch or join instead."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "const users = await db.users.findMany();\nconst ids = users.map(u => u.id);\nconst orders = await db.orders.findMany({ where: { userId: { in: ids } } });\n"
+          },
+          "dont": {
+            "code": "const users = await db.users.findMany();\nfor (const u of users) {\n  u.orders = await db.orders.findMany({ where: { userId: u.id } }); // N+1\n}\n"
+          },
+          "termIds": [
+            "read-replica"
+          ],
+          "tags": [
+            "sql",
+            "perf"
+          ]
+        },
+        {
+          "id": "premature-optimization",
+          "title": {
+            "ar": "تحسين مبكر زيادة",
+            "en": "Premature optimization"
+          },
+          "explanation": {
+            "ar": "قيس الأول. كاش معقّد من غير عنق زجاجة حقيقي بيكلّف صيانة مش أداء.",
+            "en": "Measure first. Clever caches without a proven bottleneck cost maintenance, not speed."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "// 1) اكتب واضح 2) قيس 3) حسّن المكان البطيء\nconst report = buildReport(rows);\n"
+          },
+          "dont": {
+            "code": "const cache = new Map(); // كاش قبل ما نعرف إن في بطء\n// + invalidation معقّد من اليوم الأول\n"
+          },
+          "termIds": [
+            "ttl"
+          ],
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "id": "swallowing-exceptions",
+          "title": {
+            "ar": "بلع الاستثناءات",
+            "en": "Swallowing exceptions"
+          },
+          "explanation": {
+            "ar": "catch فاضي بيحوّل الفشل لصمت. إمّا عالج، أو لفّ الخطأ، أو سجّل وارمِه.",
+            "en": "Empty catch turns failure into silence. Handle, wrap, or log and rethrow."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "try {\n  await charge(card);\n} catch (err) {\n  metrics.inc('charge_fail');\n  throw new PaymentError('charge failed', { cause: err });\n}\n"
+          },
+          "dont": {
+            "code": "try {\n  await charge(card);\n} catch {\n  // مش مهم؟\n}\n"
+          },
+          "termIds": [],
+          "tags": [
+            "errors"
+          ]
+        },
+        {
+          "id": "floating-point-money",
+          "title": {
+            "ar": "فلوس بـ float",
+            "en": "Floating-point money"
+          },
+          "explanation": {
+            "ar": "الكسور العشرية الثنائية مش دقيقة للجنيه. اشتغل بأصغر وحدة صحيحة أو مكتبة decimals.",
+            "en": "Binary floats are not exact for currency. Use integer minor units or a decimal library."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "// خزن قروش (minor units)\nconst priceMinor = 1999; // 19.99\nconst totalMinor = priceMinor * qty;\n"
+          },
+          "dont": {
+            "code": "const total = 19.99 * qty; // 19.99*3 ممكن تطلع 59.9700000001\n"
+          },
+          "termIds": [],
+          "tags": [
+            "money",
+            "float"
+          ]
+        },
+        {
+          "id": "timezones",
+          "title": {
+            "ar": "المناطق الزمنية",
+            "en": "Time zones"
+          },
+          "explanation": {
+            "ar": "خزّن UTC واعرض بالتوقيت المحلي للمستخدم. سترينج من غير منطقة زمنية = لخبطة.",
+            "en": "Store UTC and render in the user locale. Zone-less strings invite bugs."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "const createdAt = new Date().toISOString(); // UTC\nconst shown = new Intl.DateTimeFormat(locale, {\n  timeZone: user.tz, dateStyle: 'medium', timeStyle: 'short',\n}).format(new Date(createdAt));\n"
+          },
+          "dont": {
+            "code": "const createdAt = '2026-03-01 14:00'; // توقيت مين؟\n"
+          },
+          "termIds": [],
+          "tags": [
+            "time",
+            "i18n"
+          ]
+        },
+        {
+          "id": "unbounded-retries",
+          "title": {
+            "ar": "إعادة بلا سقف ولا backoff",
+            "en": "Unbounded retries without backoff"
+          },
+          "explanation": {
+            "ar": "إعادة لانهائية بتضغط الخدمة الغلطانة أكتر. حد أقصى + تأخير متزايد + jitter.",
+            "en": "Endless retries amplify outages. Cap attempts and use exponential backoff with jitter."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "async function withBackoff<T>(fn: () => Promise<T>) {\n  const max = 5;\n  for (let i = 0; i < max; i++) {\n    try { return await fn(); }\n    catch (err) {\n      if (i === max - 1) throw err;\n      const ms = 2 ** i * 100 + Math.random() * 50;\n      await wait(ms);\n    }\n  }\n  throw new Error('unreachable');\n}\n"
+          },
+          "dont": {
+            "code": "while (true) {\n  try { return await fn(); }\n  catch { /* جرّب تاني فورًا */ }\n}\n"
+          },
+          "termIds": [
+            "dlq"
+          ],
+          "tags": [
+            "retries",
+            "resilience"
+          ]
+        },
+        {
+          "id": "missing-idempotency",
+          "title": {
+            "ar": "غياب الـ idempotency",
+            "en": "Missing idempotency"
+          },
+          "explanation": {
+            "ar": "إعادة الطلب لازم متكررش الخصم. مفتاح idempotency بيحمي من الدبل كليك والـ retry.",
+            "en": "Retries must not double-charge. An idempotency key protects against double-submit and retry."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "async function pay(idempotencyKey: string, amount: number) {\n  const existing = await db.payments.findByKey(idempotencyKey);\n  if (existing) return existing;\n  return db.payments.create({ idempotencyKey, amount });\n}\n"
+          },
+          "dont": {
+            "code": "async function pay(amount: number) {\n  return db.payments.create({ amount }); // إعادة = دفع مرتين\n}\n"
+          },
+          "termIds": [
+            "idempotency"
+          ],
+          "tags": [
+            "payments",
+            "retries"
+          ]
+        },
+        {
+          "id": "string-concat-loop",
+          "title": {
+            "ar": "تجميع سترينج جوه لوب",
+            "en": "String concatenation in a loop"
+          },
+          "explanation": {
+            "ar": "في JS المحركات بتحسّن كتير، بس لساتك أفضل تجمع بمصفوفة وjoin للوضوح والأداء الكبير.",
+            "en": "Engines optimize a lot, but array + join stays clearer and safer for large builds."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "const lines: string[] = [];\nfor (const row of rows) lines.push(format(row));\nreturn lines.join('\\n');\n"
+          },
+          "dont": {
+            "code": "let out = '';\nfor (const row of rows) out += format(row) + '\\n';\n"
+          },
+          "termIds": [],
+          "tags": [
+            "strings",
+            "perf"
+          ]
+        },
+        {
+          "id": "loose-equality",
+          "title": {
+            "ar": "مقارنة فضفاضة ==",
+            "en": "Loose equality (==)"
+          },
+          "explanation": {
+            "ar": "`==` بتعمل تحويل أنواع صامت. استخدم `===` إلا لو عندك سبب موثّق.",
+            "en": "`==` coerces types silently. Prefer `===` unless you have a documented reason."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "if (status === 'ready') start();\nif (count === 0) return;\n"
+          },
+          "dont": {
+            "code": "if (status == 'ready') start();\nif (count == '0') return; // '0' == 0 → true\n"
+          },
+          "termIds": [],
+          "tags": [
+            "equality",
+            "js"
+          ]
+        },
+        {
+          "id": "unbounded-memory",
+          "title": {
+            "ar": "تحميل كل حاجة في الذاكرة",
+            "en": "Loading everything into memory"
+          },
+          "explanation": {
+            "ar": "ملفات/نتائج ضخمة: ستريم أو صفّح. متجيبش مليون صف عشان تعرض صفحة.",
+            "en": "Huge files/results need streaming or pagination — do not load a million rows for one page."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "for await (const chunk of streamFile(path)) {\n  await processChunk(chunk);\n}\n"
+          },
+          "dont": {
+            "code": "const all = await fs.readFile(hugePath); // ممكن يضرب الـ OOM\nprocess(all);\n"
+          },
+          "termIds": [
+            "object-storage"
+          ],
+          "tags": [
+            "memory",
+            "scale"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "algorithms",
+      "title": {
+        "ar": "تحسين الخوارزميات",
+        "en": "Algorithm Improvement"
+      },
+      "items": [
+        {
+          "id": "bigo-bottleneck",
+          "title": {
+            "ar": "حدّد عنق الزجاجة وحلّل Big-O",
+            "en": "Find the bottleneck and analyze Big-O"
+          },
+          "explanation": {
+            "ar": "قبل ما تكتب كود أذكى، اعرف العملية الغالية. القياس + التعقيد بيمنعوا تحسين عشوائي.",
+            "en": "Before clever code, know the expensive step. Measurement plus Big-O stops random optimization."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "// O(n) مسح واحد بعد ما البروفايل ورّى إن البحث هو البطء\nfunction hasUser(users: User[], id: string) {\n  const byId = new Map(users.map(u => [u.id, u])); // ابنِها مرة\n  return byId.has(id);\n}\n",
+            "complexity": "O(1) lookup after O(n) build"
+          },
+          "dont": {
+            "code": "// O(n) لكل استدعاء من غير ما تقيس أصلًا\nfunction hasUser(users: User[], id: string) {\n  return users.some(u => u.id === id);\n}\n",
+            "complexity": "O(n) per call"
+          },
+          "termIds": [],
+          "tags": [
+            "big-o",
+            "perf"
+          ]
+        },
+        {
+          "id": "hashmap-vs-linear",
+          "title": {
+            "ar": "Hash map بدل البحث الخطي",
+            "en": "Hash map instead of linear search"
+          },
+          "explanation": {
+            "ar": "لو بتدور كتير على مفتاح، ابنِ خريطة مرة. البحث الخطي المتكرر بيكبر مع n² بسهولة.",
+            "en": "If you look up keys often, build a map once. Repeated scans slide toward n²."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function indexById(users: { id: string }[]) {\n  return new Map(users.map(u => [u.id, u]));\n}\nconst byId = indexById(users);\nconst u = byId.get(id);\n",
+            "complexity": "O(1) avg"
+          },
+          "dont": {
+            "code": "function findUser(users: { id: string }[], id: string) {\n  return users.find(u => u.id === id); // O(n) كل مرة\n}\n",
+            "complexity": "O(n)"
+          },
+          "termIds": [
+            "consistent-hashing"
+          ],
+          "tags": [
+            "hashmap"
+          ]
+        },
+        {
+          "id": "two-pointers",
+          "title": {
+            "ar": "Two pointers بدل اللوب المتداخل",
+            "en": "Two pointers instead of nested loops"
+          },
+          "explanation": {
+            "ar": "على مصفوفة مترتبة، مؤشرين بيقلّلوا أزواج O(n²) لـ O(n).",
+            "en": "On a sorted array, two pointers cut pair search from O(n²) to O(n)."
+          },
+          "lang": "py",
+          "do": {
+            "code": "def two_sum_sorted(nums: list[int], target: int) -> bool:\n    i, j = 0, len(nums) - 1\n    while i < j:\n        s = nums[i] + nums[j]\n        if s == target:\n            return True\n        if s < target:\n            i += 1\n        else:\n            j -= 1\n    return False\n",
+            "complexity": "O(n)"
+          },
+          "dont": {
+            "code": "def two_sum_sorted(nums: list[int], target: int) -> bool:\n    for i in range(len(nums)):\n        for j in range(i + 1, len(nums)):\n            if nums[i] + nums[j] == target:\n                return True\n    return False\n",
+            "complexity": "O(n²)"
+          },
+          "termIds": [],
+          "tags": [
+            "two-pointers"
+          ]
+        },
+        {
+          "id": "sliding-window",
+          "title": {
+            "ar": "Sliding window بدل إعادة الحساب",
+            "en": "Sliding window instead of recomputing"
+          },
+          "explanation": {
+            "ar": "حدّث النافذة بحذف طرف وإضافة طرف بدل ما تعيد الجمع من الصفر كل مرة.",
+            "en": "Update the window by dropping one end and adding the other instead of resuming from scratch."
+          },
+          "lang": "py",
+          "do": {
+            "code": "def max_sum(nums: list[int], k: int) -> int:\n    window = sum(nums[:k])\n    best = window\n    for i in range(k, len(nums)):\n        window += nums[i] - nums[i - k]\n        best = max(best, window)\n    return best\n",
+            "complexity": "O(n)"
+          },
+          "dont": {
+            "code": "def max_sum(nums: list[int], k: int) -> int:\n    best = float('-inf')\n    for i in range(len(nums) - k + 1):\n        best = max(best, sum(nums[i:i + k]))  # O(k) كل خطوة\n    return best\n",
+            "complexity": "O(n·k)"
+          },
+          "termIds": [],
+          "tags": [
+            "sliding-window"
+          ]
+        },
+        {
+          "id": "memoization-dp",
+          "title": {
+            "ar": "Memoization / DP",
+            "en": "Memoization / DP"
+          },
+          "explanation": {
+            "ar": "خزّن نتائج الحالات الفرعية. من غير ميمو، شجرة الاستدعاء بتتفجر أسيًا.",
+            "en": "Cache subproblem results. Without memoization the call tree explodes exponentially."
+          },
+          "lang": "py",
+          "do": {
+            "code": "from functools import lru_cache\n\n@lru_cache(None)\ndef fib(n: int) -> int:\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)\n",
+            "complexity": "O(n)"
+          },
+          "dont": {
+            "code": "def fib(n: int) -> int:\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)  # O(φⁿ)\n",
+            "complexity": "O(φⁿ)"
+          },
+          "termIds": [],
+          "tags": [
+            "dp",
+            "memo"
+          ]
+        },
+        {
+          "id": "sort-first",
+          "title": {
+            "ar": "رتّب الأول لما يساعد",
+            "en": "Sort first when it helps"
+          },
+          "explanation": {
+            "ar": "ترتيب O(n log n) ممكن يفتح حلول خطية بعد كده (أزواج، تفرد، ميديان).",
+            "en": "An O(n log n) sort can unlock linear follow-ups (pairs, uniqueness, medians)."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function hasPair(nums: number[], target: number) {\n  const a = [...nums].sort((x, y) => x - y);\n  let i = 0, j = a.length - 1;\n  while (i < j) {\n    const s = a[i] + a[j];\n    if (s === target) return true;\n    if (s < target) i++; else j--;\n  }\n  return false;\n}\n",
+            "complexity": "O(n log n)"
+          },
+          "dont": {
+            "code": "function hasPair(nums: number[], target: number) {\n  for (let i = 0; i < nums.length; i++) {\n    for (let j = i + 1; j < nums.length; j++) {\n      if (nums[i] + nums[j] === target) return true;\n    }\n  }\n  return false;\n}\n",
+            "complexity": "O(n²)"
+          },
+          "termIds": [],
+          "tags": [
+            "sorting"
+          ]
+        },
+        {
+          "id": "right-structure",
+          "title": {
+            "ar": "اختار هيكل البيانات الصح",
+            "en": "Pick the right data structure"
+          },
+          "explanation": {
+            "ar": "Set للعضوية، Map للبحث، Heap للأولوية. الهيكل الغلط بيخلّي الكود بطيء وصعب.",
+            "en": "Set for membership, Map for lookup, Heap for priority. The wrong structure slows and complicates code."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "const seen = new Set<string>();\nfor (const id of ids) {\n  if (seen.has(id)) continue;\n  seen.add(id);\n  visit(id);\n}\n",
+            "complexity": "O(1) membership"
+          },
+          "dont": {
+            "code": "const seen: string[] = [];\nfor (const id of ids) {\n  if (seen.includes(id)) continue; // O(n) عضوية\n  seen.push(id);\n  visit(id);\n}\n",
+            "complexity": "O(n) membership"
+          },
+          "termIds": [
+            "bloom-filter"
+          ],
+          "tags": [
+            "data-structures"
+          ]
+        },
+        {
+          "id": "brute-then-optimize",
+          "title": {
+            "ar": "ابدأ بـ brute force وحسّن خطوة خطوة",
+            "en": "Start from brute force, then optimize"
+          },
+          "explanation": {
+            "ar": "حل صحيح بطيء يثبت الفهم. بعدين بدّل الجزء الغالي بهيكل أذكى مع اختبارات.",
+            "en": "A slow correct solution locks understanding. Then replace the hot path with a smarter structure under tests."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "// 1) brute: كل الأزواج\n// 2) حسّن بـ Set للفروق\nfunction twoSum(nums: number[], target: number) {\n  const need = new Set<number>();\n  for (const n of nums) {\n    if (need.has(n)) return true;\n    need.add(target - n);\n  }\n  return false;\n}\n",
+            "complexity": "O(n)"
+          },
+          "dont": {
+            "code": "// تقفز لحل معقّد من غير حل مرجعي\n// → صعب تتأكد إنه صح\n",
+            "complexity": "unclear / untested"
+          },
+          "termIds": [],
+          "tags": [
+            "process"
+          ]
+        },
+        {
+          "id": "binary-search-answer",
+          "title": {
+            "ar": "Binary search على الإجابة",
+            "en": "Binary search on the answer"
+          },
+          "explanation": {
+            "ar": "لو الإجابة رقم في مدى والتحقق مونوتوني، ابحث على الإجابة مش على الفهرس فقط.",
+            "en": "When the answer is numeric and the check is monotonic, binary-search the answer space."
+          },
+          "lang": "py",
+          "do": {
+            "code": "def min_capacity(weights: list[int], days: int) -> int:\n    lo, hi = max(weights), sum(weights)\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if can_ship(weights, days, mid):\n            hi = mid\n        else:\n            lo = mid + 1\n    return lo\n",
+            "complexity": "O(n log Σ)"
+          },
+          "dont": {
+            "code": "def min_capacity(weights: list[int], days: int) -> int:\n    for cap in range(max(weights), sum(weights) + 1):\n        if can_ship(weights, days, cap):\n            return cap\n    return sum(weights)\n",
+            "complexity": "O(n · Σ)"
+          },
+          "termIds": [],
+          "tags": [
+            "binary-search"
+          ]
+        },
+        {
+          "id": "prefix-sums",
+          "title": {
+            "ar": "Prefix sums لاستعلامات المدى",
+            "en": "Prefix sums for range queries"
+          },
+          "explanation": {
+            "ar": "حضّر مجموع تراكمي مرة؛ أي مدى بعد كده O(1) بدل ما تعيد الجمع.",
+            "en": "Build a running sum once; each range query becomes O(1) instead of rescanning."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function prefix(nums: number[]) {\n  const p = [0];\n  for (const n of nums) p.push(p.at(-1)! + n);\n  return (l: number, r: number) => p[r + 1] - p[l];\n}\n",
+            "complexity": "O(1) query after O(n)"
+          },
+          "dont": {
+            "code": "function rangeSum(nums: number[], l: number, r: number) {\n  let s = 0;\n  for (let i = l; i <= r; i++) s += nums[i];\n  return s;\n}\n",
+            "complexity": "O(r−l) per query"
+          },
+          "termIds": [],
+          "tags": [
+            "prefix"
+          ]
+        },
+        {
+          "id": "set-membership",
+          "title": {
+            "ar": "Set للتقاطع والفرق",
+            "en": "Sets for intersection / difference"
+          },
+          "explanation": {
+            "ar": "عمليات المجموعات بتبقى خطية متوسطة مع Set بدل بحث متداخل.",
+            "en": "Set operations stay near-linear on average instead of nested scans."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "function intersection(a: string[], b: string[]) {\n  const sb = new Set(b);\n  return a.filter(x => sb.has(x));\n}\n",
+            "complexity": "O(n + m)"
+          },
+          "dont": {
+            "code": "function intersection(a: string[], b: string[]) {\n  return a.filter(x => b.includes(x)); // O(|a|·|b|)\n}\n",
+            "complexity": "O(n · m)"
+          },
+          "termIds": [],
+          "tags": [
+            "set"
+          ]
+        },
+        {
+          "id": "avoid-nested-when-possible",
+          "title": {
+            "ar": "قلّل اللوب المتداخل لما تقدر",
+            "en": "Reduce nested loops when you can"
+          },
+          "explanation": {
+            "ar": "كل مستوى تداخل غالبًا بيضرب التعقيد في n. اسأل: ينفع Map أو ترتيب؟",
+            "en": "Each nesting level often multiplies by n. Ask whether a Map or sort removes a loop."
+          },
+          "lang": "ts",
+          "do": {
+            "code": "const count = new Map<string, number>();\nfor (const w of words) count.set(w, (count.get(w) ?? 0) + 1);\nconst dupes = [...count].filter(([, c]) => c > 1);\n",
+            "complexity": "O(n)"
+          },
+          "dont": {
+            "code": "const dupes = [];\nfor (let i = 0; i < words.length; i++) {\n  for (let j = i + 1; j < words.length; j++) {\n    if (words[i] === words[j]) dupes.push(words[i]);\n  }\n}\n",
+            "complexity": "O(n²)"
+          },
+          "termIds": [],
+          "tags": [
+            "complexity"
+          ]
+        }
+      ]
+    }
+  ]
+}

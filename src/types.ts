@@ -228,4 +228,6 @@ export interface GlobalState {
   lang: Lang;
   currentScenario: string | null;
   scenarios: Record<string, SavedScenarioState>;
+  /** Pitfalls & Tips items the user marked as known (item id → true). */
+  pitfallsKnown: Record<string, boolean>;
 }

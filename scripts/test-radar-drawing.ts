@@ -215,12 +215,19 @@ const stages: Stage[] = [
 
 // --- M36: storage envelope migration/repair ---
 {
-  const migrated = parseStoredGlobal({ lang: 'en', currentScenario: null, scenarios: {} });
+  const migrated = parseStoredGlobal({
+    lang: 'en',
+    currentScenario: null,
+    scenarios: {},
+    pitfallsKnown: { 'meaningful-names': true, junk: false },
+  });
   assert.equal(migrated.version, 5);
   assert.equal(migrated.lang, 'en');
+  assert.deepEqual(migrated.pitfallsKnown, { 'meaningful-names': true });
   const junk = parseStoredGlobal(null);
   assert.equal(junk.version, 5);
   assert.equal(junk.lang, 'ar');
+  assert.deepEqual(junk.pitfallsKnown, {});
   const bad = parseStoredGlobal({ lang: 'xx', scenarios: 'nope' });
   assert.equal(bad.lang, 'ar');
   assert.deepEqual(bad.scenariosRaw, {});

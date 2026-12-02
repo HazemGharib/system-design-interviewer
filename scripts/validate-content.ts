@@ -366,6 +366,74 @@ if (existsSync(templatesPath)) {
   }
 }
 
+const PitfallCode = z.object({
+  code: z.string().min(1),
+  complexity: z.string().min(1).optional(),
+});
+
+const PitfallItem = z.object({
+  id: z.string().min(1),
+  title: Bi,
+  explanation: Bi,
+  lang: z.enum(['ts', 'js', 'py']),
+  do: PitfallCode,
+  dont: PitfallCode,
+  termIds: z.array(z.string()),
+  tags: z.array(z.string()),
+});
+
+const PitfallsSchema = z.object({
+  sections: z.array(z.object({
+    id: z.enum(['clean-code', 'pitfalls', 'algorithms']),
+    title: Bi,
+    items: z.array(PitfallItem).min(1),
+  })).length(3),
+});
+
+const pitfallsPath = join(dataDir, 'pitfalls.json');
+if (!existsSync(pitfallsPath)) {
+  fail('pitfalls.json is missing');
+} else {
+  const pitfallsRaw = readJson('pitfalls.json');
+  const pitfallsParsed = PitfallsSchema.safeParse(pitfallsRaw);
+  if (!pitfallsParsed.success) {
+    fail(`pitfalls.json: ${pitfallsParsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+  } else {
+    const pitfalls = pitfallsParsed.data;
+    const ids = new Set<string>();
+    const sectionIds = pitfalls.sections.map(s => s.id);
+    for (const need of ['clean-code', 'pitfalls', 'algorithms'] as const) {
+      if (!sectionIds.includes(need)) fail(`pitfalls.json missing section "${need}"`);
+    }
+    for (const section of pitfalls.sections) {
+      if (section.id === 'clean-code' && section.items.length < 12) {
+        fail(`pitfalls clean-code needs ≥12 items (got ${section.items.length})`);
+      }
+      if (section.id === 'pitfalls' && section.items.length < 12) {
+        fail(`pitfalls common section needs ≥12 items (got ${section.items.length})`);
+      }
+      if (section.id === 'algorithms' && section.items.length < 10) {
+        fail(`pitfalls algorithms needs ≥10 items (got ${section.items.length})`);
+      }
+      for (const entry of section.items) {
+        if (ids.has(entry.id)) fail(`pitfalls duplicate item id "${entry.id}"`);
+        ids.add(entry.id);
+        for (const tid of entry.termIds) {
+          if (!termIds.has(tid)) fail(`pitfalls item "${entry.id}" links missing glossary term "${tid}"`);
+        }
+        if (section.id === 'algorithms') {
+          if (!entry.do.complexity || !entry.dont.complexity) {
+            fail(`pitfalls algorithm item "${entry.id}" must include complexity on both do and dont`);
+          }
+        }
+        if (!entry.do.code.trim() || !entry.dont.code.trim()) {
+          fail(`pitfalls item "${entry.id}" needs non-empty do/dont code`);
+        }
+      }
+    }
+  }
+}
+
 if (errors.length) {
   console.error('\nContent validation FAILED:\n');
   for (const e of errors) console.error(' -', e);
@@ -373,4 +441,7 @@ if (errors.length) {
   process.exit(1);
 }
 
-console.log(`OK — ${fileIds.length} scenarios, ${cheatsheet.categories.reduce((n, c) => n + c.entries.length, 0)} cheat entries, ${glossary.terms.length} glossary terms.`);
+const pitfallsCount = existsSync(pitfallsPath)
+  ? (readJson('pitfalls.json') as { sections: { items: unknown[] }[] }).sections.reduce((n, s) => n + s.items.length, 0)
+  : 0;
+console.log(`OK — ${fileIds.length} scenarios, ${cheatsheet.categories.reduce((n, c) => n + c.entries.length, 0)} cheat entries, ${glossary.terms.length} glossary terms, ${pitfallsCount} pitfalls tips.`);

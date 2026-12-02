@@ -1568,3 +1568,327 @@ body.sheet-open .floating-bar {
     margin: 12mm;
   }
 }
+
+/* —— Pitfalls & Tips —— */
+.pitfalls-page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px 16px calc(80px + var(--floating-bar-height, 96px));
+}
+
+.pitfalls-page__nav {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.pitfalls-page__header h1 {
+  margin: 0 0 8px;
+  font-size: clamp(1.4rem, 5vw, 1.85rem);
+}
+
+.pitfalls-page__header p {
+  margin: 0 0 14px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  font-size: 0.9375rem;
+}
+
+.pitfalls-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.pitfalls-progress__bar {
+  height: 8px;
+  border-radius: 99px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  overflow: hidden;
+}
+
+.pitfalls-progress__fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 99px;
+  transition: width 0.2s ease;
+}
+
+.pitfalls-toolbar {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.pitfalls-search {
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 1rem;
+}
+
+.pitfalls-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pitfalls-seg__btn {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pitfalls-seg__btn.is-active {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  border-color: transparent;
+}
+
+.pitfalls-count {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.pitfalls-section {
+  margin-bottom: 28px;
+}
+
+.pitfalls-section__title {
+  margin: 0 0 12px;
+  font-size: 1.15rem;
+  color: var(--accent);
+}
+
+.pitfalls-list {
+  display: grid;
+  gap: 14px;
+}
+
+.pitfall-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: 14px;
+  padding: 14px 14px 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.pitfall-card.is-known {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border-default));
+}
+
+.pitfall-card__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.pitfall-card__section {
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.pitfall-card__title {
+  margin: 4px 0 0;
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+
+.pitfall-card__deeplink {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.pitfall-card__deeplink:hover,
+.pitfall-card__deeplink:focus-visible {
+  color: var(--accent);
+  outline: none;
+}
+
+.pitfall-know {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pitfall-know input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.pitfall-card__why {
+  margin: 12px 0 14px;
+  line-height: 1.65;
+  color: var(--text-primary);
+  font-size: 0.95rem;
+}
+
+.pitfall-duo {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 860px) {
+  .pitfall-duo {
+    grid-template-columns: 1fr 1fr;
+    align-items: stretch;
+  }
+}
+
+.pitfall-code {
+  border-radius: 12px;
+  border: 1px solid var(--border-default);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pitfall-code--do {
+  --pitfall-tone: var(--success-fg);
+  --pitfall-tone-bg: var(--success-bg);
+  --pitfall-tone-border: color-mix(in srgb, var(--success) 55%, var(--border-default));
+  border-color: var(--pitfall-tone-border);
+  background: var(--pitfall-tone-bg);
+}
+
+.pitfall-code--dont {
+  --pitfall-tone: var(--warning-fg);
+  --pitfall-tone-bg: var(--warning-bg);
+  --pitfall-tone-border: color-mix(in srgb, var(--warning) 55%, var(--border-default));
+  border-color: var(--pitfall-tone-border);
+  background: var(--pitfall-tone-bg);
+}
+
+.pitfall-code__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--pitfall-tone-border);
+  color: var(--pitfall-tone);
+}
+
+.pitfall-code__head strong {
+  font-size: 0.875rem;
+}
+
+.pitfall-code__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.pitfall-code__lang,
+.pitfall-code__cx {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+}
+
+.pitfall-code__copy {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pitfall-code__pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  unicode-bidi: isolate;
+  text-align: left;
+}
+
+.pitfall-code__pre code {
+  font-family: inherit;
+  white-space: pre;
+}
+
+.pitfall-related {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.pitfall-related__label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.pitfall-related__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pitfall-related__links a {
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.pitfall-card__open {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--accent);
+}

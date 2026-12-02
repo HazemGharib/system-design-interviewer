@@ -121,6 +121,7 @@ export const UI_STRINGS = {
   defaultContainerLabel: { ar: 'منطقة', en: 'Region' },
   cheatsheet: { ar: 'مرجع الأنماط', en: 'Cheat Sheet' },
   glossary: { ar: 'القاموس', en: 'Glossary' },
+  pitfallsTips: { ar: 'نصائح وأخطاء شائعة', en: 'Pitfalls & Tips' },
   connectMode: { ar: 'توصيل', en: 'Connect' },
   deleteSelected: { ar: 'احذف المحدد', en: 'Delete selected' },
   clearBoard: { ar: 'امسح اللوحة', en: 'Clear board' },

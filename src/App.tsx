@@ -22,6 +22,7 @@ const TradeoffCards = lazy(() => import('./components/TradeoffCards').then(m => 
 const RadarChart = lazy(() => import('./components/RadarChart').then(m => ({ default: m.RadarChart })));
 const CheatSheet = lazy(() => import('./components/CheatSheet').then(m => ({ default: m.CheatSheet })));
 const Glossary = lazy(() => import('./components/Glossary').then(m => ({ default: m.Glossary })));
+const PitfallsTips = lazy(() => import('./components/PitfallsTips').then(m => ({ default: m.PitfallsTips })));
 
 const ALL_TERM_IDS = GLOSSARY.terms.map(term => term.id);
 
@@ -32,13 +33,16 @@ function LazyFallback() {
 type AppRoute =
   | { name: 'home' }
   | { name: 'cheatsheet' }
-  | { name: 'glossary'; termId?: string };
+  | { name: 'glossary'; termId?: string }
+  | { name: 'pitfalls'; itemId?: string };
 
 function parseHash(): AppRoute {
   const hash = typeof location !== 'undefined' ? location.hash : '';
   if (hash === '#/cheatsheet') return { name: 'cheatsheet' };
   const gloss = hash.match(/^#\/glossary(?:\/([^/?#]+))?$/);
   if (gloss) return { name: 'glossary', termId: gloss[1] ? decodeURIComponent(gloss[1]) : undefined };
+  const pitfalls = hash.match(/^#\/pitfalls(?:\/([^/?#]+))?$/);
+  if (pitfalls) return { name: 'pitfalls', itemId: pitfalls[1] ? decodeURIComponent(pitfalls[1]) : undefined };
   return { name: 'home' };
 }
 
@@ -164,7 +168,17 @@ function BodyText({ children, muted }: { children: ReactNode; muted?: boolean })
   return <p style={{ fontSize: '1rem', lineHeight: 1.7, color: muted ? 'var(--text-secondary)' : 'var(--text-primary)', margin: '0 0 20px' }}>{children}</p>;
 }
 
-function Hero({ lang, onOpenCheatsheet, onOpenGlossary }: { lang: Lang; onOpenCheatsheet?: () => void; onOpenGlossary?: () => void }) {
+function Hero({
+  lang,
+  onOpenCheatsheet,
+  onOpenGlossary,
+  onOpenPitfalls,
+}: {
+  lang: Lang;
+  onOpenCheatsheet?: () => void;
+  onOpenGlossary?: () => void;
+  onOpenPitfalls?: () => void;
+}) {
   const linkBtn: CSSProperties = {
     padding: '10px 14px', borderRadius: 10, border: '1px solid rgba(246,241,232,0.35)',
     background: 'rgba(255,255,255,0.12)', color: '#F6F1E8', fontWeight: 600, fontSize: '0.8125rem',
@@ -190,6 +204,11 @@ function Hero({ lang, onOpenCheatsheet, onOpenGlossary }: { lang: Lang; onOpenCh
         {onOpenGlossary && (
           <button type="button" onClick={onOpenGlossary} style={linkBtn}>
             {t('glossary', lang)}
+          </button>
+        )}
+        {onOpenPitfalls && (
+          <button type="button" onClick={onOpenPitfalls} style={linkBtn}>
+            {t('pitfallsTips', lang)}
           </button>
         )}
       </div>
@@ -688,6 +707,11 @@ export default function App() {
     location.hash = termId ? `#/glossary/${termId}` : '#/glossary';
     setRoute({ name: 'glossary', termId });
   };
+  const openPitfalls = (itemId?: string) => {
+    rememberReturn();
+    location.hash = itemId ? `#/pitfalls/${itemId}` : '#/pitfalls';
+    setRoute({ name: 'pitfalls', itemId });
+  };
   const goBackFromContent = () => {
     if (routeReturn && routeReturn !== location.hash) {
       location.hash = routeReturn;
@@ -824,6 +848,24 @@ export default function App() {
     );
   }
 
+  if (route.name === 'pitfalls') {
+    return (
+      <Suspense fallback={<LazyFallback />}>
+        <PitfallsTips
+          lang={lang}
+          itemId={route.itemId}
+          known={globalState.pitfallsKnown || {}}
+          onKnownChange={(pitfallsKnown) => updateGlobalState({ pitfallsKnown })}
+          onBack={goBackFromContent}
+          onToggleLang={toggleLang}
+          onOpenTerm={(id) => openGlossary(id)}
+          onOpenCheatsheet={openCheatsheet}
+          onOpenGlossary={() => openGlossary()}
+        />
+      </Suspense>
+    );
+  }
+
   if (currentScenario && (scenarioLoading || (!scenario && !scenarioLoadError))) {
     return (
       <PageContainer lang={lang}>
@@ -839,7 +881,12 @@ export default function App() {
     return (
       <PageContainer lang={lang}>
         <LangToggle lang={lang} onToggle={toggleLang} />
-        <Hero lang={lang} onOpenCheatsheet={openCheatsheet} onOpenGlossary={() => openGlossary()} />
+        <Hero
+          lang={lang}
+          onOpenCheatsheet={openCheatsheet}
+          onOpenGlossary={() => openGlossary()}
+          onOpenPitfalls={() => openPitfalls()}
+        />
         <SoftCard lang={lang}>
           <ChaosToggle lang={lang} enabled={chaosPref} onToggle={() => setChaosPref(v => !v)} />
           <CardHeader title={t('chooseScenario', lang)} caption={t('chooseScenarioDesc', lang)} />
@@ -917,7 +964,12 @@ export default function App() {
   return (
     <PageContainer lang={lang}>
       <LangToggle lang={lang} onToggle={toggleLang} />
-      <Hero lang={lang} onOpenCheatsheet={openCheatsheet} onOpenGlossary={() => openGlossary()} />
+      <Hero
+        lang={lang}
+        onOpenCheatsheet={openCheatsheet}
+        onOpenGlossary={() => openGlossary()}
+        onOpenPitfalls={() => openPitfalls()}
+      />
 
       {scenarioState.chaos.enabled && (
         <ChaosIncidentCard

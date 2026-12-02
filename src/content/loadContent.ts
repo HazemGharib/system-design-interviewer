@@ -1,5 +1,5 @@
 import type { Scenario } from '../types';
-import type { CheatsheetJson, GlossaryJson, ScenarioJson } from './types';
+import type { CheatsheetJson, GlossaryJson, PitfallsJson, ScenarioJson } from './types';
 import glossaryJson from '../data/glossary.json';
 import paletteJson from '../data/palette.json';
 import manifestJson from '../data/scenarios/manifest.json';
@@ -125,6 +125,19 @@ export async function loadCheatsheet(): Promise<CheatsheetJson> {
 /** Sync access after loadCheatsheet(); empty stub before. */
 export function getCheatsheet(): CheatsheetJson | null {
   return cheatsheetCache;
+}
+
+let pitfallsCache: PitfallsJson | null = null;
+
+export async function loadPitfalls(): Promise<PitfallsJson> {
+  if (pitfallsCache) return pitfallsCache;
+  const mod = await import('../data/pitfalls.json');
+  pitfallsCache = mod.default as PitfallsJson;
+  return pitfallsCache;
+}
+
+export function getPitfalls(): PitfallsJson | null {
+  return pitfallsCache;
 }
 
 export function getGlossaryTerm(id: string) {

@@ -114,3 +114,32 @@ export interface GlossaryJson {
   categories: { id: string; title: Bi }[];
   terms: GlossaryTermJson[];
 }
+
+export type PitfallCodeLang = 'ts' | 'js' | 'py';
+
+export interface PitfallCodeBlock {
+  code: string;
+  /** Optional Big-O shown on algorithm items. */
+  complexity?: string;
+}
+
+export interface PitfallItemJson {
+  id: string;
+  title: Bi;
+  explanation: Bi;
+  lang: PitfallCodeLang;
+  do: PitfallCodeBlock;
+  dont: PitfallCodeBlock;
+  termIds: string[];
+  tags: string[];
+}
+
+export interface PitfallSectionJson {
+  id: 'clean-code' | 'pitfalls' | 'algorithms';
+  title: Bi;
+  items: PitfallItemJson[];
+}
+
+export interface PitfallsJson {
+  sections: PitfallSectionJson[];
+}

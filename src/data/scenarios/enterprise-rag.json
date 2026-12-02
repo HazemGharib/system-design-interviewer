@@ -1,0 +1,2474 @@
+{
+  "id": "enterprise-rag",
+  "title": {
+    "ar": "Enterprise RAG: مساعد أسئلة المستندات",
+    "en": "Enterprise RAG: document Q&A assistant"
+  },
+  "description": {
+    "ar": "صمم شات بوت داخلي يجيب من مستندات الشركة مع استشهادات وACL",
+    "en": "Design an internal chatbot that answers from company docs with citations and ACL"
+  },
+  "difficulty": {
+    "ar": "صعب",
+    "en": "Hard"
+  },
+  "estimatedTime": {
+    "ar": "55 دقيقة",
+    "en": "55 minutes"
+  },
+  "problemStatement": {
+    "ar": "شركتك عايزة مساعد Q&A داخلي: الموظفين يسألوا بالعربي/الإنجليزي عن السياسات والويكي وتصميم الأنظمة، والإجابة لازم تيجي من المستندات المسموح بيها فقط مع استشهادات قابلة للفتح. في مسار ingestion (رفع/مزامنة → تقطيع → embeddings → فهرس) ومسار query (إعادة صياغة → استرجاع هجين → rerank → LLM مع streaming). لازم تناقش freshness، semantic cache، التقييم، الهلوسة، حقن الـ Prompt، التكلفة، الملاحظة، وmulti-tenancy. على AWS فكّر في S3 + Lambda/Step Functions + Bedrock (+ Knowledge Bases/Guardrails) + OpenSearch + Cognito/IAM + CloudWatch — واربط بـ AWS Dictionary (#/aws/amazon-bedrock إلخ).",
+    "en": "Your company wants an internal Q&A assistant: employees ask in Arabic/English about policies, wiki, and system design; answers must come only from documents they are allowed to see, with openable citations. Cover an ingestion path (upload/sync → chunking → embeddings → index) and a query path (rewrite → hybrid retrieve → rerank → streaming LLM). Discuss freshness, semantic cache, evaluation, hallucination, prompt injection, cost, observability, and multi-tenancy. On AWS consider S3 + Lambda/Step Functions + Bedrock (+ Knowledge Bases/Guardrails) + OpenSearch + Cognito/IAM + CloudWatch — deep-link the AWS Dictionary (#/aws/amazon-bedrock, etc.)."
+  },
+  "facts": [
+    {
+      "label": {
+        "ar": "حجم الكوربوس",
+        "en": "Corpus size"
+      },
+      "value": {
+        "ar": "~5M مستند / ~2B توكن",
+        "en": "~5M documents / ~2B tokens"
+      }
+    },
+    {
+      "label": {
+        "ar": "Query QPS",
+        "en": "Query QPS"
+      },
+      "value": {
+        "ar": "80 متوسط / 400 ذروة",
+        "en": "80 avg / 400 peak"
+      }
+    },
+    {
+      "label": {
+        "ar": "مستأجرين",
+        "en": "Tenants"
+      },
+      "value": {
+        "ar": "40 وحدة أعمال (multi-tenant منطقي)",
+        "en": "40 business units (logical multi-tenant)"
+      }
+    },
+    {
+      "label": {
+        "ar": "SLA إجابة",
+        "en": "Answer SLA"
+      },
+      "value": {
+        "ar": "p95 < 4 ث (أول توكن < 1.2 ث)",
+        "en": "p95 < 4s (TTFT < 1.2s)"
+      }
+    },
+    {
+      "label": {
+        "ar": "Freshness",
+        "en": "Freshness"
+      },
+      "value": {
+        "ar": "مستند جديد قابل للبحث خلال 15 د",
+        "en": "New doc searchable within 15 min"
+      }
+    },
+    {
+      "label": {
+        "ar": "امتثال",
+        "en": "Compliance"
+      },
+      "value": {
+        "ar": "ممنوع تسرّب بين المجموعات؛ كل إجابة بـ citations",
+        "en": "No cross-group leakage; every answer needs citations"
+      }
+    }
+  ],
+  "stages": [
+    {
+      "id": "clarify",
+      "title": {
+        "ar": "توضيح المتطلبات",
+        "en": "Clarify requirements"
+      },
+      "shortTitle": {
+        "ar": "Clarify",
+        "en": "Clarify"
+      },
+      "prompt": {
+        "ar": "اسأل Clarifying questions قبل ما ترسم.",
+        "en": "Ask clarifying questions before drawing."
+      },
+      "level": "senior",
+      "items": [
+        {
+          "text": {
+            "ar": "حدد Actors، لغات السؤال، وأنواع المستندات (PDF/Wiki/Tickets)",
+            "en": "Define actors, query languages, and doc types (PDF/Wiki/Tickets)"
+          },
+          "detail": {
+            "ar": {
+              "why": "من غير حدود هتصمم مساعد عام ومش Enterprise RAG.",
+              "how": "ثبت: موظف مصادق عبر SSO، أدمن محتوى، ومسار خدمة للتقييم. المستندات: سياسات HR، Confluence، تذاكر Jira مُصدَّرة، تصميمات داخلية.",
+              "tradeoffs": "شات حر vs قوالب أسئلة؛ عربي عامية vs فصحى في الـ rewrite.",
+              "examples": "«الموظف يسأل عن سياسة الـ VPN» و«مهندس يسأل عن runbook الدفع».",
+              "mistakes": "تنسى مستندات ممسوحة ضوئياً (OCR) أو جداول كبيرة."
+            },
+            "en": {
+              "why": "Without bounds you design a generic chatbot, not enterprise RAG.",
+              "how": "Pin: SSO-authenticated employee, content admin, eval service account. Docs: HR policies, Confluence, exported Jira, internal designs.",
+              "tradeoffs": "Free chat vs guided prompts; dialect Arabic vs formal in query rewrite.",
+              "examples": "“Employee asks VPN policy” and “engineer asks payments runbook”.",
+              "mistakes": "Forgetting scanned PDFs (OCR) or wide tables."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "ثبّت إن الإجابة لازم Citation & Grounding — ممنوع كلام من غير مصدر",
+            "en": "Require Citation & Grounding — no unsourced claims"
+          },
+          "detail": {
+            "ar": {
+              "why": "الثقة والتدقيق أهم من طلاقة النموذج؛ Hallucination هنا فشل منتج.",
+              "how": "كل جملة مهمة ترتبط بـ docId/chunkId؛ لو الاسترجاع فاضي → «مش لاقي في المستندات المسموح بها».",
+              "tradeoffs": "عدد مصادر أقل أوضح vs فقرات أطول أدق.",
+              "examples": "بطاقة مصدر تفتح Deep Link لـ Confluence/S3.",
+              "mistakes": "تسمح بإجابة عامة من وزن النموذج «للمساعدة»."
+            },
+            "en": {
+              "why": "Trust and audit beat fluency; Hallucination here is a product failure.",
+              "how": "Bind key sentences to docId/chunkId; if retrieval is empty → “not found in allowed docs”.",
+              "tradeoffs": "Fewer clearer citations vs longer passages.",
+              "examples": "Source card deep-links to Confluence/S3.",
+              "mistakes": "Allowing generic model-weight answers “to be helpful”."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "وضّح نموذج ACL Filtering at Retrieval و Multi-tenancy",
+            "en": "Clarify ACL Filtering at Retrieval and Multi-tenancy"
+          },
+          "detail": {
+            "ar": {
+              "why": "أخطر فشل: المساعد يلخّص مستند سري لمجموعة تانية.",
+              "how": "المجموعات من Cognito/IdP؛ كل chunk يحمل allowed_groups + tenant_id؛ الفلتر على الاستعلام مش UI بس.",
+              "tradeoffs": "RBAC بسيط vs ABAC حساس بالتسميات.",
+              "examples": "وحدة أعمال لا ترى عقود وحدة أخرى.",
+              "mistakes": "تعمل filter بعد الـ LLM أو تعتمد على «النموذج يلتزم»."
+            },
+            "en": {
+              "why": "Worst failure: assistant summarizes a secret doc for the wrong group.",
+              "how": "Groups from Cognito/IdP; each chunk carries allowed_groups + tenant_id; filter on the query, not only UI.",
+              "tradeoffs": "Simple RBAC vs label-based ABAC.",
+              "examples": "One BU must not see another’s contracts.",
+              "mistakes": "Filtering after the LLM or trusting “the model will comply”."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "اتفق على Freshness / إعادة الفهرسة وSLO البحث",
+            "en": "Agree freshness / reindex SLO"
+          },
+          "detail": {
+            "ar": {
+              "why": "RAG من غير freshness = إجابات قديمة بثقة عالية.",
+              "how": "هدف: وثيقة جديدة قابلة للبحث ≤15 د؛ حذف/سحب صلاحية ≤5 د عبر tombstone.",
+              "tradeoffs": "دفع فوري لكل تعديل vs دفعات كل N دقائق أرخص.",
+              "examples": "S3 event → طابور → pipeline؛ نسخة فهرس index_version على الإجابات.",
+              "mistakes": "مافيش خطة لإعادة embedding لما الموديل يتغيّر."
+            },
+            "en": {
+              "why": "RAG without freshness = confidently stale answers.",
+              "how": "Target: new doc searchable ≤15 min; delete/ACL revoke ≤5 min via tombstones.",
+              "tradeoffs": "Per-edit push vs cheaper batched every N minutes.",
+              "examples": "S3 event → queue → pipeline; stamp answers with index_version.",
+              "mistakes": "No plan to re-embed when the embedding model changes."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "حدد قيود التكلفة والخصوصية (PII) وStreaming",
+            "en": "Pin cost, privacy (PII), and streaming constraints"
+          },
+          "detail": {
+            "ar": {
+              "why": "LLM tokens هي بند التكلفة الأكبر؛ لازم ميزانية واضحة.",
+              "how": "اسأل عن سقف شهري، هل البيانات تطلع لـ Bedrock في نفس المنطقة، وهل في Streaming للأول توكن.",
+              "tradeoffs": "جودة أعلى بـ rerank أغلى vs إجابة أسرع أوفر.",
+              "examples": "p95 TTFT < 1.2s عبر streaming من Bedrock.",
+              "mistakes": "تتجاهل Semantic Cache كوسيلة توفير."
+            },
+            "en": {
+              "why": "LLM tokens dominate cost; need a clear budget.",
+              "how": "Ask monthly cap, same-region Bedrock data path, and streaming for TTFT.",
+              "tradeoffs": "Higher quality via costly rerank vs cheaper faster answers.",
+              "examples": "p95 TTFT < 1.2s via Bedrock streaming.",
+              "mistakes": "Ignoring Semantic Cache as a cost lever."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "architecture",
+      "title": {
+        "ar": "الأركيتكتشر والمسارات",
+        "en": "Architecture & pipelines"
+      },
+      "shortTitle": {
+        "ar": "Architecture",
+        "en": "Architecture"
+      },
+      "prompt": {
+        "ar": "ارسم ingestion + query ووضّح AWS mapping.",
+        "en": "Draw ingestion + query and show AWS mapping."
+      },
+      "level": "senior",
+      "items": [
+        {
+          "text": {
+            "ar": "📊 الرسم: Client→LB→API→Cache/Router→DB + مسار Storage→Queue→Worker",
+            "en": "📊 Diagram: Client→LB→API→Cache/Router→DB + Storage→Queue→Worker path"
+          },
+          "detail": {
+            "ar": {
+              "why": "المقابل لازم يشوف مسار السؤال ومسار الفهرسة منفصلين.",
+              "how": "Query: Client → LB → API (orchestrator) → Semantic Cache؛ miss → Router (ACL) → DB (hybrid index) → rerank داخل API → Bedrock. Ingest: S3 Storage → Queue → Worker (chunk+embed) → DB؛ DLQ للفشل؛ Monitoring على الاتنين.",
+              "tradeoffs": "Knowledge Bases for Amazon Bedrock الجاهزة vs pipeline مخصص لتحكم ACL أدق.",
+              "examples": "شوف الرسم المرجعي تحت الشيك ليست؛ AWS: #/aws/amazon-s3 #/aws/amazon-opensearch-service #/aws/amazon-bedrock",
+              "mistakes": "دمج كل حاجة في خدمة واحدة من غير طابور أو DLQ."
+            },
+            "en": {
+              "why": "Interviewers need separate query vs index paths.",
+              "how": "Query: Client → LB → API (orchestrator) → Semantic Cache; miss → Router (ACL) → DB (hybrid index) → in-API rerank → Bedrock. Ingest: S3 Storage → Queue → Worker (chunk+embed) → DB; DLQ for failures; Monitoring on both.",
+              "tradeoffs": "Managed Knowledge Bases for Amazon Bedrock vs custom pipeline for stricter ACL control.",
+              "examples": "See reference diagram under the checklist; AWS: #/aws/amazon-s3 #/aws/amazon-opensearch-service #/aws/amazon-bedrock",
+              "mistakes": "Collapsing everything into one service with no queue/DLQ."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "مسار Ingestion: Chunking + Embeddings + فهرسة Hybrid Search",
+            "en": "Ingestion path: Chunking + Embeddings + Hybrid Search indexing"
+          },
+          "detail": {
+            "ar": {
+              "why": "جودة RAG تتحدد هنا أكتر من اختيار الـ LLM.",
+              "how": "Parse (PDF/HTML) → Chunking حسب العناوين → embedding model → اكتب dense + BM25 (Inverted Index) + metadata ACL في Vector Database/OpenSearch. Step Functions ينسّق؛ Lambda/ECS Workers.",
+              "tradeoffs": "chunks أصغر أدق vs أكبر سياق أغنى؛ parent-child للعرض.",
+              "examples": "#/aws/aws-step-functions + #/aws/aws-lambda + #/aws/knowledge-bases-for-amazon-bedrock كخيار.",
+              "mistakes": "تفهرس الملف كامل كمتجه واحد."
+            },
+            "en": {
+              "why": "RAG quality is won here more than by picking the LLM.",
+              "how": "Parse (PDF/HTML) → heading-aware Chunking → embedding model → write dense + BM25 (Inverted Index) + ACL metadata into the Vector Database/OpenSearch. Step Functions orchestrates; Lambda/ECS Workers.",
+              "tradeoffs": "Smaller chunks more precise vs larger richer context; parent-child for display.",
+              "examples": "#/aws/aws-step-functions + #/aws/aws-lambda + #/aws/knowledge-bases-for-amazon-bedrock as an option.",
+              "mistakes": "Embedding an entire file as one vector."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "مسار Query: Query Rewrite → retrieve → Reranking → توليد مع citations",
+            "en": "Query path: Query Rewrite → retrieve → Reranking → generate with citations"
+          },
+          "detail": {
+            "ar": {
+              "why": "سلسلة ثابتة تقلل الهلوسة وتثبّت الـ latency budget.",
+              "how": "API يعمل Query Rewrite، Hybrid Search مع ACL Filtering at Retrieval، Reranking لـ top-k، بناء prompt مفصول تعليمات/سياق، استدعاء Bedrock streaming، إرجاع Citation & Grounding.",
+              "tradeoffs": "تخطّي rerank أوفر وأسرع vs جودة أعلى.",
+              "examples": "HyDE/multi-query لما الأسئلة قصيرة.",
+              "mistakes": "تحط مستندات المستخدم في نفس رسالة system بلا عزل."
+            },
+            "en": {
+              "why": "A fixed pipeline reduces hallucination and keeps a latency budget.",
+              "how": "API runs Query Rewrite, Hybrid Search with ACL Filtering at Retrieval, Reranking to top-k, builds instruction/context-separated prompts, calls Bedrock streaming, returns Citation & Grounding.",
+              "tradeoffs": "Skip rerank cheaper/faster vs higher quality.",
+              "examples": "HyDE/multi-query for short questions.",
+              "mistakes": "Stuffing user docs into the system message without isolation."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Semantic Cache أمام الـ LLM مع مفتاح tenant+ACL",
+            "en": "Semantic Cache in front of the LLM keyed by tenant+ACL"
+          },
+          "detail": {
+            "ar": {
+              "why": "أسئلة HR تتكرر بصياغات مختلفة — كاش حرفي مش كفاية.",
+              "how": "Redis/ElastiCache: embedding للسؤال → أقرب جار فوق عتبة؛ المفتاح يشمل tenant وhash للـ groups؛ TTL أو إبطال بـ index_version.",
+              "tradeoffs": "عتبة عالية أأمن (miss أكتر) vs منخفضة أوفر (خطر stale/ACL).",
+              "examples": "#/aws/amazon-elasticache بجانب Cache-aside التقليدي للنتيجة الحرفية.",
+              "mistakes": "تشارك الكاش بين مستخدمين بصلاحيات مختلفة."
+            },
+            "en": {
+              "why": "HR questions repeat with new wording — exact-key cache is not enough.",
+              "how": "Redis/ElastiCache: embed query → nearest neighbor above threshold; key includes tenant and groups hash; TTL or invalidate via index_version.",
+              "tradeoffs": "High threshold safer (more misses) vs low threshold cheaper (stale/ACL risk).",
+              "examples": "#/aws/amazon-elasticache beside classic Cache-aside for exact keys.",
+              "mistakes": "Sharing cache across users with different permissions."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "AWS mapping: Cognito/IAM، Bedrock(+Guardrails/KB)، OpenSearch، CloudWatch",
+            "en": "AWS mapping: Cognito/IAM, Bedrock(+Guardrails/KB), OpenSearch, CloudWatch"
+          },
+          "detail": {
+            "ar": {
+              "why": "المقابل الـ Staff بيسأل «إزاي على AWS من غير تسرّب؟».",
+              "how": "Auth: #/aws/amazon-cognito + #/aws/aws-iam. Docs: #/aws/amazon-s3. Index: #/aws/amazon-opensearch-service. Gen: #/aws/amazon-bedrock + #/aws/guardrails-for-amazon-bedrock. خيار مُدار: #/aws/knowledge-bases-for-amazon-bedrock أو #/aws/amazon-kendra / #/aws/amazon-q-business. Obs: #/aws/amazon-cloudwatch.",
+              "tradeoffs": "مُدار أسرع للـ MVP vs مخصص لتحكم ACL/تكلفة أدق.",
+              "examples": "اربط كل صندوق في الرسم بخدمة Dictionary.",
+              "mistakes": "تقول «هستخدم ChatGPT العام» من غير حدود بيانات."
+            },
+            "en": {
+              "why": "Staff interviewers ask “how on AWS without leakage?”.",
+              "how": "Auth: #/aws/amazon-cognito + #/aws/aws-iam. Docs: #/aws/amazon-s3. Index: #/aws/amazon-opensearch-service. Gen: #/aws/amazon-bedrock + #/aws/guardrails-for-amazon-bedrock. Managed option: #/aws/knowledge-bases-for-amazon-bedrock or #/aws/amazon-kendra / #/aws/amazon-q-business. Obs: #/aws/amazon-cloudwatch.",
+              "tradeoffs": "Managed faster for MVP vs custom for tighter ACL/cost control.",
+              "examples": "Map every box to a Dictionary service.",
+              "mistakes": "Saying “just use public ChatGPT” with no data boundary."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "APIs مختصرة: ingest، ask (SSE)، feedback، admin reindex",
+            "en": "Sketch APIs: ingest, ask (SSE), feedback, admin reindex"
+          },
+          "detail": {
+            "ar": {
+              "why": "واجهات واضحة تثبت الحدود والتدقيق.",
+              "how": "POST /v1/ask {q} → SSE tokens+citations؛ POST /v1/feedback؛ PUT /v1/docs؛ POST /v1/reindex؛ كل الطلبات بـ idempotency-key للـ ingest.",
+              "tradeoffs": "sync REST vs async job للملفات الكبيرة.",
+              "examples": "OpenAPI مع أمثلة خطأ 403 ACL و424 grounding_failed.",
+              "mistakes": "API واحد يرجع نص من غير مصادر."
+            },
+            "en": {
+              "why": "Clear interfaces lock scope and auditability.",
+              "how": "POST /v1/ask {q} → SSE tokens+citations; POST /v1/feedback; PUT /v1/docs; POST /v1/reindex; ingest uses idempotency-key.",
+              "tradeoffs": "Sync REST vs async jobs for large files.",
+              "examples": "OpenAPI with 403 ACL and 424 grounding_failed examples.",
+              "mistakes": "A single API that returns bare text with no sources."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "نموذج البيانات: Document, Chunk, EmbeddingRef, ACLPolicy, QueryLog",
+            "en": "Data model: Document, Chunk, EmbeddingRef, ACLPolicy, QueryLog"
+          },
+          "detail": {
+            "ar": {
+              "why": "من غير موديل هتضيع في الفهرس والصلاحيات.",
+              "how": "Document(docId, tenant, uri, version, hash)؛ Chunk(chunkId, text, span, allowed_groups)؛ EmbeddingRef(model, dims, vectorId)؛ QueryLog(user, q, chunkIds, tokens, cacheHit) للـ eval.",
+              "tradeoffs": "تخزين النص في OpenSearch vs S3+pointer.",
+              "examples": "DynamoDB metadata + OpenSearch vectors شائع.",
+              "mistakes": "تشيل ACL من الـ chunk وتعتمد على فلتر وقت العرض بس."
+            },
+            "en": {
+              "why": "Without a model you lose track of index and ACL.",
+              "how": "Document(docId, tenant, uri, version, hash); Chunk(chunkId, text, span, allowed_groups); EmbeddingRef(model, dims, vectorId); QueryLog(user, q, chunkIds, tokens, cacheHit) for eval.",
+              "tradeoffs": "Store text in OpenSearch vs S3+pointer.",
+              "examples": "DynamoDB metadata + OpenSearch vectors is common.",
+              "mistakes": "Omitting ACL on chunks and filtering only at display time."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "scaling",
+      "title": {
+        "ar": "السعة والقياس",
+        "en": "Capacity & scaling"
+      },
+      "shortTitle": {
+        "ar": "Scaling",
+        "en": "Scaling"
+      },
+      "prompt": {
+        "ar": "احسب chunks، تخزين المتجهات، QPS للـ LLM بعد الكاش.",
+        "en": "Estimate chunks, vector storage, LLM QPS after cache."
+      },
+      "level": "senior",
+      "items": [
+        {
+          "text": {
+            "ar": "احسب عدد الـ chunks من المستندات × الصفحات × chunks/صفحة",
+            "en": "Compute chunk count from docs × pages × chunks/page"
+          },
+          "detail": {
+            "ar": {
+              "why": "ده أساس تخزين الـ Vector Database وتكلفة الـ embeddings.",
+              "how": "استخدم الآلة الحاسبة: docsTotal × avgDocPages × chunksPerPage.",
+              "tradeoffs": "overlap يزوّد العدد ~10–20%.",
+              "examples": "5M doc × 3 صفحات × 2 chunk ≈ 30M chunks.",
+              "mistakes": "تنسى إن الجداول/الصور ممكن تولّد chunks إضافية بعد OCR."
+            },
+            "en": {
+              "why": "This drives Vector Database size and embedding cost.",
+              "how": "Use the calculator: docsTotal × avgDocPages × chunksPerPage.",
+              "tradeoffs": "Overlap inflates count ~10–20%.",
+              "examples": "5M docs × 3 pages × 2 chunks ≈ 30M chunks.",
+              "mistakes": "Forgetting OCR tables/images creating extra chunks."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "قدّر تخزين المتجهات: chunks × dims × 4 بايت (+ فهرس HNSW)",
+            "en": "Estimate vector storage: chunks × dims × 4 bytes (+ HNSW overhead)"
+          },
+          "detail": {
+            "ar": {
+              "why": "المقابل عايز رقم تخزين مش بس «هنستخدم OpenSearch».",
+              "how": "float32: dims=1024 → 4KB/chunk تقريباً قبل الـ graph overhead؛ غالباً ×2–3 للفهرس.",
+              "tradeoffs": "quantize لـ int8/binary يوفّر مساحة على حساب recall.",
+              "examples": "30M × 1024 × 4 ≈ 120GB خام.",
+              "mistakes": "تحسب dims×2 بالغلط (float16) من غير ما تقول."
+            },
+            "en": {
+              "why": "Interviewers want a storage number, not just “we’ll use OpenSearch”.",
+              "how": "float32: dims=1024 → ~4KB/chunk before graph overhead; often ×2–3 with index.",
+              "tradeoffs": "int8/binary quantization saves space at recall cost.",
+              "examples": "30M × 1024 × 4 ≈ 120GB raw.",
+              "mistakes": "Silently assuming float16 without stating it."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Query path: LLM QPS ≈ queryQps × (1 − cacheHitRate)",
+            "en": "Query path: LLM QPS ≈ queryQps × (1 − cacheHitRate)"
+          },
+          "detail": {
+            "ar": {
+              "why": "Semantic Cache هو أكبر Lever للتكلفة والـ latency.",
+              "how": "400 peak × (1−0.35) ≈ 260 LLM calls/s في الذروة — غالباً تحتاج طوابير/حد معدل.",
+              "tradeoffs": "hit rate عالي يوفّر vs خطر stale.",
+              "examples": "Rate Limiting per tenant حماية من فاتورة مفاجئة.",
+              "mistakes": "تفترض cacheHitRate=90% من غير قياس."
+            },
+            "en": {
+              "why": "Semantic Cache is the biggest cost/latency lever.",
+              "how": "400 peak × (1−0.35) ≈ 260 LLM calls/s at peak — usually needs queues/rate limits.",
+              "tradeoffs": "High hit rate saves money vs stale risk.",
+              "examples": "Per-tenant Rate Limiting protects from bill shock.",
+              "mistakes": "Assuming 90% cache hit without measurement."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Ingest throughput لإرضاء freshness 15 د + إعادة البناء",
+            "en": "Ingest throughput for 15‑min freshness + rebuilds"
+          },
+          "detail": {
+            "ar": {
+              "why": "فهرسة بطيئة تكسر الـ SLO حتى لو الـ query سريع.",
+              "how": "احسب تحديثات/يوم ÷ نافذة؛ Workers تتوسع أفقياً؛ rebuild كامل لما embedding model يتغيّر (أسابيع مخططة).",
+              "tradeoffs": "دفعات أكبر أرخص vs latency أعلى للظهور في البحث.",
+              "examples": "SQS + auto-scale workers؛ DLQ للسمّاح.",
+              "mistakes": "مافيش خطة blue/green للفهرس أثناء إعادة البناء."
+            },
+            "en": {
+              "why": "Slow indexing breaks SLO even if queries are fast.",
+              "how": "Compute updates/day ÷ window; scale workers horizontally; full rebuild when embedding model changes (planned weeks).",
+              "tradeoffs": "Larger batches cheaper vs higher time-to-searchable.",
+              "examples": "SQS + autoscaled workers; DLQ for poison messages.",
+              "mistakes": "No blue/green index plan during rebuilds."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Shard الفهرس حسب tenant أو الهاش مع Scatter-Gather حذر",
+            "en": "Shard the index by tenant or hash with careful Scatter-Gather"
+          },
+          "detail": {
+            "ar": {
+              "why": "5M مستند مش هتقعد على عقدة واحدة براحة.",
+              "how": "tenant-hot shards أو hash؛ تجنّب gather على كل الـ shards لكل سؤال؛ فلتر ACL يضيّق.",
+              "tradeoffs": "tenant shard أقوى عزل vs hot tenant.",
+              "examples": "OpenSearch index-per-tenant للوحدات الكبيرة.",
+              "mistakes": "تعمل scatter لكل الـ shards ثم ACL بعدين."
+            },
+            "en": {
+              "why": "5M docs will not sit happily on one node.",
+              "how": "Tenant-hot shards or hash; avoid gathering all shards per query; ACL filters narrow the set.",
+              "tradeoffs": "Per-tenant shard stronger isolation vs hot tenants.",
+              "examples": "OpenSearch index-per-tenant for large BUs.",
+              "mistakes": "Scattering to all shards then ACL afterward."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "monitoring",
+      "title": {
+        "ar": "المراقبة والتقييم",
+        "en": "Monitoring & evaluation"
+      },
+      "shortTitle": {
+        "ar": "Monitoring",
+        "en": "Monitoring"
+      },
+      "prompt": {
+        "ar": "إيه المقاييس وبوابة الجودة قبل الإنتاج؟",
+        "en": "What metrics and quality gates before prod?"
+      },
+      "level": "senior",
+      "items": [
+        {
+          "text": {
+            "ar": "Observability: latency (TTFT/p95)، تكلفة توكن، cache hit، فهرسة lag",
+            "en": "Observability: latency (TTFT/p95), token cost, cache hit, index lag"
+          },
+          "detail": {
+            "ar": {
+              "why": "من غير أرقام هتتفاجأ بالفاتورة والـ SLA.",
+              "how": "Traces: rewrite→retrieve→rerank→LLM؛ metrics على CloudWatch؛ logs لـ chunkIds (من غير PII زيادة).",
+              "tradeoffs": "sample 100% أخطاء vs 5% نجاح.",
+              "examples": "#/aws/amazon-cloudwatch + X-Ray اختياري.",
+              "mistakes": "تراقب CPU بس وتنسى groundedness."
+            },
+            "en": {
+              "why": "Without numbers you will be surprised by bills and SLA breaches.",
+              "how": "Traces: rewrite→retrieve→rerank→LLM; CloudWatch metrics; logs with chunkIds (minimize PII).",
+              "tradeoffs": "100% error sampling vs 5% success.",
+              "examples": "#/aws/amazon-cloudwatch + optional X-Ray.",
+              "mistakes": "Watching CPU only and ignoring groundedness."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Offline eval: recall@k، rerank nDCG، groundedness، رفض بدون دليل",
+            "en": "Offline eval: recall@k, rerank nDCG, groundedness, refuse-if-unproven"
+          },
+          "detail": {
+            "ar": {
+              "why": "RAG من غير تقييم = ديكور.",
+              "how": "Golden set ثنائي اللغة؛ قيس Retrieval-Augmented Generation end-to-end؛ افصل جودة الاسترجاع عن جودة التوليد.",
+              "tradeoffs": "تقييم LLM-as-judge أرخص vs تقييم بشري أدق.",
+              "examples": " بوابة CI تمنع نشر prompt جديد لو groundedness نزل.",
+              "mistakes": " تعتمد على إحساس الديمو بس."
+            },
+            "en": {
+              "why": "RAG without eval is decoration.",
+              "how": "Bilingual golden set; measure end-to-end Retrieval-Augmented Generation; separate retrieval vs generation quality.",
+              "tradeoffs": "LLM-as-judge cheaper vs human grading more precise.",
+              "examples": "CI gate blocks new prompts if groundedness drops.",
+              "mistakes": "Relying only on demo vibes."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Online: thumbs، citation click، تذكرة تصعيد، رجوع للهالوسينة",
+            "en": "Online: thumbs, citation clicks, escalation tickets, hallucination reports"
+          },
+          "detail": {
+            "ar": {
+              "why": "الإنتاج يعلّمك توزيع أسئلة مش موجود في الـ golden set.",
+              "how": "Feedback API يخزن مع QueryLog؛ راجع عيّنة أسبوعياً؛ تنبيه لو معدل الرفض أو الـ thumbs-down ارتفع.",
+              "tradeoffs": "تحيز thumbs vs قياس citation click أوثق.",
+              "examples": "داشبورد أسبوعي للـ Staff.",
+              "mistakes": "تجمع feedback من غير ربطه بـ index_version."
+            },
+            "en": {
+              "why": "Production teaches query mix your golden set lacks.",
+              "how": "Feedback API stored with QueryLog; weekly sample review; alert on refuse/thumbs-down spikes.",
+              "tradeoffs": "Thumbs are biased vs citation-click being stronger signal.",
+              "examples": "Weekly Staff dashboard.",
+              "mistakes": "Collecting feedback without tying it to index_version."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "SLO/Error budget: freshness، p95 ask، تسرّب ACL = SEV1",
+            "en": "SLO/Error budget: freshness, p95 ask, ACL leak = SEV1"
+          },
+          "detail": {
+            "ar": {
+              "why": "حدد ما هو كسر منتج vs ضوضاء.",
+              "how": "ACL leak صفر تسامح؛ freshness نوافذ؛ p95 ask <4s؛ budget للتجارب على الـ prompt.",
+              "tradeoffs": "صرامة عالية تبطّئ الإطلاق vs مخاطر امتثال.",
+              "examples": "اربط التنبيهات بـ runbooks.",
+              "mistakes": "تعامل تسرّب ACL زي latency عادي."
+            },
+            "en": {
+              "why": "Define product breaks vs noise.",
+              "how": "Zero tolerance ACL leaks; freshness windows; p95 ask <4s; budget for prompt experiments.",
+              "tradeoffs": "High strictness slows launches vs compliance risk.",
+              "examples": "Wire alerts to runbooks.",
+              "mistakes": "Treating ACL leaks like ordinary latency blips."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "حراسة Hallucination: ارفض، أو اطلب توضيح، ومتشيلش مصادر وهمية",
+            "en": "Guard Hallucination: refuse, clarify, never invent citations"
+          },
+          "detail": {
+            "ar": {
+              "why": "هلوسة مع رقم صفحة مزيّف أسوأ من «مش عارف».",
+              "how": "لو درجة الـ rerank منخفضة → ارفض؛ Guardrails على Bedrock؛ اختبر adversarial.",
+              "tradeoffs": "رفض كتير يضايق المستخدم vs ثقة أعلى.",
+              "examples": "#/aws/guardrails-for-amazon-bedrock",
+              "mistakes": "تخلي النموذج «يتخمّن» لو مفيش مقطع."
+            },
+            "en": {
+              "why": "Hallucination with a fake page number is worse than “I don’t know”.",
+              "how": "Low rerank score → refuse; Bedrock Guardrails; adversarial tests.",
+              "tradeoffs": "Frequent refusals annoy users vs higher trust.",
+              "examples": "#/aws/guardrails-for-amazon-bedrock",
+              "mistakes": "Letting the model “guess” when no chunk matches."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "bottlenecks",
+      "title": {
+        "ar": "الاختناقات",
+        "en": "Bottlenecks"
+      },
+      "shortTitle": {
+        "ar": "Bottlenecks",
+        "en": "Bottlenecks"
+      },
+      "prompt": {
+        "ar": "فين الأعناق تحت حمل حقيقي؟",
+        "en": "Where are the bottlenecks under real load?"
+      },
+      "level": "senior",
+      "items": [
+        {
+          "text": {
+            "ar": "LLM latency/cost وBedrock throttling",
+            "en": "LLM latency/cost and Bedrock throttling"
+          },
+          "detail": {
+            "ar": {
+              "why": "التوليد هو أبطأ وأغلى خطوة غالباً.",
+              "how": "Streaming يخفي الإحساس؛ طابور خلفية لغير التفاعلي؛ fallback موديل أصغر؛ Semantic Cache.",
+              "tradeoffs": "موديل أكبر أدق وأغلى.",
+              "examples": "Provisioned throughput لـ Bedrock عند الذروة.",
+              "mistakes": "تصميم يفترض latency ثابت من غير budget للـ rerank+rewrite."
+            },
+            "en": {
+              "why": "Generation is usually the slowest and costliest step.",
+              "how": "Streaming hides wait; background queue for non-interactive; smaller fallback model; Semantic Cache.",
+              "tradeoffs": "Bigger model more accurate and more expensive.",
+              "examples": "Bedrock provisioned throughput at peak.",
+              "mistakes": "Designs that assume fixed latency with no budget for rewrite+rerank."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "ANN/OpenSearch تحت فلاتر ACL الثقيلة",
+            "en": "ANN/OpenSearch under heavy ACL filters"
+          },
+          "detail": {
+            "ar": {
+              "why": "pre-filter غلط يفرّغ النتائج؛ post-filter يضيّع recall.",
+              "how": "استخدم filter-aware knn؛ ضيّق المستأجر أولاً؛ راقب recall@k حسب المجموعة.",
+              "tradeoffs": "دقة أعلى أبطأ.",
+              "examples": "اختبر مجموعات صغيرة الصلاحيات (worst case).",
+              "mistakes": "تقيس latency من غير فلاتر وتتفاجأ في الإنتاج."
+            },
+            "en": {
+              "why": "Bad pre-filters empty results; post-filters destroy recall.",
+              "how": "Use filter-aware knn; narrow by tenant first; watch recall@k per group.",
+              "tradeoffs": "Higher accuracy is slower.",
+              "examples": "Test sparse-permission groups (worst case).",
+              "mistakes": "Benchmarking latency without filters then shocking prod."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Embedded ingest CPU/GPU وطوابير متراكمة",
+            "en": "Embedding ingest CPU/GPU and queue backlog"
+          },
+          "detail": {
+            "ar": {
+              "why": "دفعة كبيرة بعد ترحيل ويكسر freshness.",
+              "how": "اشفع الـ backlog؛ أولوية للمستندات الجديدة؛ scale workers؛ راقب عمر الرسالة في SQS.",
+              "tradeoffs": "GPU أسرع وأغلى.",
+              "examples": "فصل طابور إعادة البناء عن طابور التحديثات الحية.",
+              "mistakes": "طابور واحد بلا DLQ فيسمّم الـ pipeline."
+            },
+            "en": {
+              "why": "A big migration burst breaks freshness.",
+              "how": "Drain backlog; prioritize new docs; scale workers; watch SQS age.",
+              "tradeoffs": "GPU faster and costlier.",
+              "examples": "Separate rebuild queue from live updates.",
+              "mistakes": "One queue with no DLQ poisoning the pipeline."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Prompt Injection عبر مستندات مخترقة",
+            "en": "Prompt Injection via poisoned documents"
+          },
+          "detail": {
+            "ar": {
+              "why": "محتوى الويكي مش trusted زي system prompt.",
+              "how": "اعزل التعليمات؛ نظّف؛ Guardrails؛ امنع tool-calling من السياق المسترجع؛ راجع تحميل الملفات.",
+              "tradeoffs": "صرامة تنقية ممكن تكسر جداول برمجية شرعية.",
+              "examples": "اختبارات red-team في CI.",
+              "mistakes": "تلصق السياق المسترجع فوق تعليمات النظام."
+            },
+            "en": {
+              "why": "Wiki content is not as trusted as the system prompt.",
+              "how": "Isolate instructions; sanitize; Guardrails; block tool calls from retrieved context; review uploads.",
+              "tradeoffs": "Aggressive sanitization can break legitimate code tables.",
+              "examples": "Red-team tests in CI.",
+              "mistakes": "Concatenating retrieved context above system instructions."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "tradeoffs",
+      "title": {
+        "ar": "المقايضات",
+        "en": "Trade-offs"
+      },
+      "shortTitle": {
+        "ar": "Trade-offs",
+        "en": "Trade-offs"
+      },
+      "prompt": {
+        "ar": "قارن قرارات تصميم محورية.",
+        "en": "Compare pivotal design choices."
+      },
+      "level": "senior",
+      "items": [
+        {
+          "text": {
+            "ar": "Managed Bedrock Knowledge Bases vs pipeline مخصص",
+            "en": "Managed Bedrock Knowledge Bases vs custom pipeline"
+          },
+          "detail": {
+            "ar": {
+              "why": "السرعة للـ MVP مقابل التحكم في ACL/التكلفة.",
+              "how": "KB أسرع؛ المخصص يعطيك ACL Filtering at Retrieval أدق وHybrid Search مضبوط.",
+              "tradeoffs": "وقت فريق vs مرونة.",
+              "examples": "ابدأ KB لـ POC ثم اخرج عند حدود الصلاحيات.",
+              "mistakes": "تختار المخصص من أول يوم من غير سبب امتثال."
+            },
+            "en": {
+              "why": "MVP speed versus ACL/cost control.",
+              "how": "KB is faster; custom gives stricter ACL Filtering at Retrieval and tuned Hybrid Search.",
+              "tradeoffs": "Team time vs flexibility.",
+              "examples": "Start KB for POC then exit when permission limits hit.",
+              "mistakes": "Choosing custom on day one with no compliance driver."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Dense-only vs Hybrid Search (+ Inverted Index)",
+            "en": "Dense-only vs Hybrid Search (+ Inverted Index)"
+          },
+          "detail": {
+            "ar": {
+              "why": "الأكواد وأرقام السياسات تكسر البحث الدلالي لوحده.",
+              "how": "Hybrid افتراضي Enterprise؛ dense لو الكوربوس لغوي نظيف.",
+              "tradeoffs": "تعقيد فهرسين.",
+              "examples": "RRF بسيط كبداية.",
+              "mistakes": "تشطب BM25 عشان «الموديل فاهم»."
+            },
+            "en": {
+              "why": "Codes and policy numbers break pure semantic search.",
+              "how": "Hybrid is the enterprise default; dense-only if the corpus is clean prose.",
+              "tradeoffs": "Complexity of two indexes.",
+              "examples": "RRF is a fine start.",
+              "mistakes": "Dropping BM25 because “the model understands”."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Semantic Cache عدواني vs إجابات دائماً fresh",
+            "en": "Aggressive Semantic Cache vs always-fresh answers"
+          },
+          "detail": {
+            "ar": {
+              "why": "توفير توكنات مقابل خطر stale/ACL.",
+              "how": "عتبة عالية + TTL مربوط بـ index_version للسياسات؛ أطفئ الكاش للأخبار العاجلة.",
+              "tradeoffs": "hit rate vs صحة.",
+              "examples": "اكسر الكاش عند تغيير ACL المستند.",
+              "mistakes": "كاش عام لكل الشركة."
+            },
+            "en": {
+              "why": "Token savings versus stale/ACL risk.",
+              "how": "High threshold + TTL tied to index_version for policies; disable cache for breaking news.",
+              "tradeoffs": "Hit rate vs correctness.",
+              "examples": "Invalidate when a doc’s ACL changes.",
+              "mistakes": "One global company-wide cache."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Self-host موديلات vs Bedrock API",
+            "en": "Self-host models vs Bedrock API"
+          },
+          "detail": {
+            "ar": {
+              "why": "السيطرة على البيانات مقابل سرعة التشغيل.",
+              "how": "Bedrock يقلل ops؛ self-host لو متطلبات إقامة بيانات صارمة.",
+              "tradeoffs": "تكلفة ثابتة GPU vs متغيرة API.",
+              "examples": "hybrid: embed ذاتي + generate على Bedrock.",
+              "mistakes": "self-host من غير فريق MLOps."
+            },
+            "en": {
+              "why": "Data control versus operational speed.",
+              "how": "Bedrock reduces ops; self-host for strict residency.",
+              "tradeoffs": "Fixed GPU cost vs variable API cost.",
+              "examples": "Hybrid: self-embed + Bedrock generate.",
+              "mistakes": "Self-hosting without an MLOps team."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "followup1",
+      "title": {
+        "ar": "متابعة: ACL والاستشهادات",
+        "en": "Follow-up: ACL & citations"
+      },
+      "shortTitle": {
+        "ar": "ACL",
+        "en": "ACL"
+      },
+      "prompt": {
+        "ar": "عمّق الأمن على مستوى المقطع والاستشهاد.",
+        "en": "Deepen chunk-level security and citations."
+      },
+      "level": "senior",
+      "items": [
+        {
+          "text": {
+            "ar": "ACL Filtering at Retrieval قبل عرض أي نص على الـ LLM",
+            "en": "ACL Filtering at Retrieval before any text reaches the LLM"
+          },
+          "detail": {
+            "ar": {
+              "why": "ما يدخلش للـ prompt إلا المسموح — النموذج مش جدار صلاحيات.",
+              "how": "فلتر في OpenSearch؛ اختبر مستخدمين متعددي المجموعات؛ ممنوع post-filter بس.",
+              "tradeoffs": "صرامة تزيد miss rate.",
+              "examples": "محاكاة اختراق: مستند سري لازم recall=0.",
+              "mistakes": "تعتمد على «لا تذكر المستندات السرية» في الـ prompt."
+            },
+            "en": {
+              "why": "Only allowed text may enter the prompt — the model is not an ACL wall.",
+              "how": "Filter in OpenSearch; test multi-group users; never rely on post-filter alone.",
+              "tradeoffs": "Strictness raises miss rate.",
+              "examples": "Red-team: secret doc must have recall=0.",
+              "mistakes": "Relying on “do not mention secret docs” in the prompt."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Citation & Grounding إلزامي في الـ UX والـ API",
+            "en": "Mandatory Citation & Grounding in UX and API"
+          },
+          "detail": {
+            "ar": {
+              "why": "من غير مصادر مفيش تدقيق.",
+              "how": "ارجع spans؛ UI يفتح المصدر؛ لو فشل التحقق ارفض.",
+              "tradeoffs": "عدد citations كثير يزعجل.",
+              "examples": "highlight الفقرة في PDF.",
+              "mistakes": "مصادر تجميلية مش مربوطة بالجمل."
+            },
+            "en": {
+              "why": "No sources means no audit.",
+              "how": "Return spans; UI opens source; refuse if verification fails.",
+              "tradeoffs": "Too many citations overwhelm.",
+              "examples": "Highlight paragraph in PDF.",
+              "mistakes": "Decorative sources not tied to sentences."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Multi-tenancy: عزل منطقي صارم (+ فهرس منفصل للكبار)",
+            "en": "Multi-tenancy: strict logical isolation (+ separate indexes for whales)"
+          },
+          "detail": {
+            "ar": {
+              "why": "40 وحدة أعمال — خطأ tenantId كارثة.",
+              "how": "tenant_id على كل صف؛ مفاتيح كاش مفصولة؛ مقاييس تكلفة per-tenant.",
+              "tradeoffs": "فهرس مشترك أرخص vs عزل أقوى.",
+              "examples": "حصة Rate Limiting لكل مستأجر.",
+              "mistakes": "تبني على «مستأجر واحد» وتأجل العزل."
+            },
+            "en": {
+              "why": "40 BUs — a wrong tenantId is a catastrophe.",
+              "how": "tenant_id on every row; separated cache keys; per-tenant cost metrics.",
+              "tradeoffs": "Shared index cheaper vs stronger isolation.",
+              "examples": "Per-tenant Rate Limiting quotas.",
+              "mistakes": "Building single-tenant and deferring isolation."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "سجلات تدقيق: مين شاف أنهي chunk",
+            "en": "Audit logs: who saw which chunk"
+          },
+          "detail": {
+            "ar": {
+              "why": "الامتثال بيسأل بعد الحادثة.",
+              "how": "QueryLog غير قابل للتلاعب؛ احتفظ بالمدة القانونية؛ شفر PII.",
+              "tradeoffs": "تفصيل أعلى تكلفة تخزين.",
+              "examples": "تصدير لـ SIEM.",
+              "mistakes": "logs من غير user/chunk ids."
+            },
+            "en": {
+              "why": "Compliance asks after an incident.",
+              "how": "Tamper-evident QueryLog; retain per policy; encrypt PII.",
+              "tradeoffs": "More detail costs storage.",
+              "examples": "Export to SIEM.",
+              "mistakes": "Logs without user/chunk ids."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "followup2",
+      "title": {
+        "ar": "متابعة: كاش وتقييم",
+        "en": "Follow-up: cache & eval"
+      },
+      "shortTitle": {
+        "ar": "Cache/Eval",
+        "en": "Cache/Eval"
+      },
+      "prompt": {
+        "ar": "ازاي تثبّت الجودة وتوفّر فلوس؟",
+        "en": "How do you lock quality and save money?"
+      },
+      "level": "senior",
+      "items": [
+        {
+          "text": {
+            "ar": "Semantic Cache مع إبطال مرتبط بنسخة الفهرس",
+            "en": "Semantic Cache invalidated with index version"
+          },
+          "detail": {
+            "ar": {
+              "why": "إجابة كاش على سياسة متغيّرة = حادث.",
+              "how": "خزّن index_version مع القيمة؛ أي نشر فهرس جديد يكسر المفاتيح؛ ACL في المفتاح.",
+              "tradeoffs": "إبطال واسع يفرّغ الكاش.",
+              "examples": "نسخة per-tenant.",
+              "mistakes": "TTL ثابت 24س من غير ربط بالفهرس."
+            },
+            "en": {
+              "why": "Cached answers on a changed policy are incidents.",
+              "how": "Store index_version with the value; new index deploy busts keys; ACL in the key.",
+              "tradeoffs": "Broad invalidation empties the cache.",
+              "examples": "Per-tenant versioning.",
+              "mistakes": "Fixed 24h TTL with no index linkage."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "طبقة Cache-aside للمقاطع الساخنة بعد الـ rerank",
+            "en": "Cache-aside layer for hot chunks after rerank"
+          },
+          "detail": {
+            "ar": {
+              "why": "نفس المقاطع تتطلب كثيراً — وفّر ANN.",
+              "how": "مفتاح chunkId+version؛ TTL قصير؛ Stampede protection.",
+              "tradeoffs": "كاش المقاطع vs كاش الإجابات.",
+              "examples": "Redis بجانب OpenSearch.",
+              "mistakes": "كاش بلا حد ذاكرة فيطرد عشوائي."
+            },
+            "en": {
+              "why": "Same chunks are requested often — save ANN.",
+              "how": "Key chunkId+version; short TTL; stampede protection.",
+              "tradeoffs": "Chunk cache vs answer cache.",
+              "examples": "Redis beside OpenSearch.",
+              "mistakes": "Unbounded cache with random eviction."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Harness تقييم مستمر + ظلال على Prompt الجديد",
+            "en": "Continuous eval harness + shadow new prompts"
+          },
+          "detail": {
+            "ar": {
+              "why": "تغيير جملة في الـ prompt يقدر يكسر groundedness.",
+              "how": "شغّل golden set على كل PR؛ shadow traffic؛ قارن Hallucination rate.",
+              "tradeoffs": "بطء CI vs أمان.",
+              "examples": "datasets نسخة عربية وإنجليزية.",
+              "mistakes": "تعديل prompts على الإنتاج مباشرة."
+            },
+            "en": {
+              "why": "One prompt sentence can break groundedness.",
+              "how": "Run golden set every PR; shadow traffic; compare Hallucination rate.",
+              "tradeoffs": "Slower CI vs safety.",
+              "examples": "Arabic and English dataset copies.",
+              "mistakes": "Editing prompts directly in production."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "ميزان تكلفة: embeddings vs rerank vs generate",
+            "en": "Cost balance: embeddings vs rerank vs generate"
+          },
+          "detail": {
+            "ar": {
+              "why": "اعرف فين الفلوس رايحة.",
+              "how": "لوحات per-stage؛ أهداف شهرية؛ اضبط top-k.",
+              "tradeoffs": "جودة أعلى غالباً = فلوس أكتر.",
+              "examples": "حدّ أقصى توكن سياق.",
+              "mistakes": "رقم واحد إجمالي من غير تفصيل."
+            },
+            "en": {
+              "why": "Know where money goes.",
+              "how": "Per-stage dashboards; monthly targets; tune top-k.",
+              "tradeoffs": "Higher quality usually costs more.",
+              "examples": "Hard cap on context tokens.",
+              "mistakes": "One blunt total with no breakdown."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "followup3",
+      "title": {
+        "ar": "متابعة: Freshness وحقن الـ Prompt",
+        "en": "Follow-up: freshness & injection"
+      },
+      "shortTitle": {
+        "ar": "Fresh/Secure",
+        "en": "Fresh/Secure"
+      },
+      "prompt": {
+        "ar": "تعامل مع التحديثات والهجمات على السياق.",
+        "en": "Handle updates and context attacks."
+      },
+      "level": "senior",
+      "items": [
+        {
+          "text": {
+            "ar": "Pipeline إعادة فهرسة تدريجي + tombstones للحذف",
+            "en": "Incremental reindex pipeline + delete tombstones"
+          },
+          "detail": {
+            "ar": {
+              "why": "الحذف لازم يختفي من الإجابات بسرعة.",
+              "how": "نسخة للمستند؛ tombstone يزيل chunks؛ بحث يتجاهل المحذوف؛ إصلاح خلفي.",
+              "tradeoffs": "إصلاح فوري أثقل.",
+              "examples": "S3 delete event → queue.",
+              "mistakes": "soft delete من غير إزالة المتجهات."
+            },
+            "en": {
+              "why": "Deletes must disappear from answers quickly.",
+              "how": "Doc versioning; tombstones remove chunks; search ignores deleted; background repair.",
+              "tradeoffs": "Immediate repair is heavier.",
+              "examples": "S3 delete event → queue.",
+              "mistakes": "Soft delete without removing vectors."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "تبديل نموذج Embeddings بفهرس blue/green",
+            "en": "Swap Embeddings model via blue/green index"
+          },
+          "detail": {
+            "ar": {
+              "why": "متجهات موديلين مختلفين مش قابلة للمقارنة.",
+              "how": "ابنِ فهرس أخضر بالكامل؛ حوّل القراءة؛ احتفظ بالأزرق للـ rollback.",
+              "tradeoffs": "مساحة قرص ×2 مؤقتاً.",
+              "examples": "خطة أسابيع لـ 30M chunks.",
+              "mistakes": "تعيد الكتابة مكان القديم وتخلط أبعاد."
+            },
+            "en": {
+              "why": "Vectors from two models are not comparable.",
+              "how": "Build full green index; flip reads; keep blue for rollback.",
+              "tradeoffs": "Temporary 2× disk.",
+              "examples": "Multi-week plan for 30M chunks.",
+              "mistakes": "In-place rewrite mixing dimensions."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "دفاعات Prompt Injection: عزل، تنقية، Guardrails، أدوات ممنوعة من السياق",
+            "en": "Prompt Injection defenses: isolation, sanitize, Guardrails, no tools from context"
+          },
+          "detail": {
+            "ar": {
+              "why": "المستندات قناة هجوم.",
+              "how": "قنوات منفصلة للتعليمات؛ امسح جمل «ignore instructions»؛ Guardrails؛ ممنوع function calls من retrieved.",
+              "tradeoffs": "تنقية قاسية vs مستندات كود.",
+              "examples": "اختبر ملفات مرفوعة من الخارج.",
+              "mistakes": "تثق في أي PDF داخلي بدون فحص."
+            },
+            "en": {
+              "why": "Documents are an attack channel.",
+              "how": "Separate instruction channels; strip “ignore instructions”; Guardrails; no function calls from retrieved text.",
+              "tradeoffs": "Harsh sanitization vs code docs.",
+              "examples": "Test externally uploaded files.",
+              "mistakes": "Trusting any internal PDF unchecked."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Safe failure: ارفض بأدب + مسار تصعيد بشري",
+            "en": "Safe failure: polite refuse + human escalation path"
+          },
+          "detail": {
+            "ar": {
+              "why": "أحسن من اختراع سياسة.",
+              "how": "زر «افتح تذكرة»؛ انقل السؤال + المصادر المرشحة لفريق المعرفة.",
+              "tradeoffs": "تصعيد كثير يحمّل البشر.",
+              "examples": "قوالب رد ثنائية اللغة.",
+              "mistakes": "تسكت من غير ما تقول للمستخدم يعمل إيه."
+            },
+            "en": {
+              "why": "Better than inventing policy.",
+              "how": "“Open a ticket” button; forward question + candidate sources to knowledge team.",
+              "tradeoffs": "Too much escalation loads humans.",
+              "examples": "Bilingual reply templates.",
+              "mistakes": "Going silent without telling the user what to do next."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "staff-cost",
+      "title": {
+        "ar": "Staff: التكلفة والميزانية",
+        "en": "Staff: cost & budget"
+      },
+      "shortTitle": {
+        "ar": "Cost",
+        "en": "Cost"
+      },
+      "prompt": {
+        "ar": "ازاي تخلّي التكلفة قابلة للتنبؤ؟",
+        "en": "How do you make cost predictable?"
+      },
+      "level": "staff",
+      "items": [
+        {
+          "text": {
+            "ar": "FinOps: ميزانية per-tenant وتنبيه قبل الانفجار",
+            "en": "FinOps: per-tenant budgets and pre-blowup alerts"
+          },
+          "detail": {
+            "ar": {
+              "why": "Tenant واحد يقدر يحرق الميزانية.",
+              "how": "حصص يومية؛ Circuit breaker على ask؛ تقارير لـ BU owners.",
+              "tradeoffs": "حدّ صارم يضايق vs فاتورة مفتوحة.",
+              "examples": "أنقذ ذروة بنموذج أصغر.",
+              "mistakes": "فاتورة AWS واحدة من غير تفريق."
+            },
+            "en": {
+              "why": "One tenant can torch the budget.",
+              "how": "Daily quotas; circuit breaker on ask; reports to BU owners.",
+              "tradeoffs": "Hard caps annoy vs open bills.",
+              "examples": "Shed peak to a smaller model.",
+              "mistakes": "One AWS bill with no attribution."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "اختر أبعاد Embeddings وtop-k بعين التكلفة",
+            "en": "Pick Embeddings dims and top-k with cost in mind"
+          },
+          "detail": {
+            "ar": {
+              "why": "كل زيادة في k تضرب rerank+tokens.",
+              "how": "ابدأ k=20→5؛ قيس؛ dims 768 vs 1024.",
+              "tradeoffs": "جودة حدّية vs فلوس.",
+              "examples": "A/B على شريحة 5%.",
+              "mistakes": "k=100 «عشان الأمان» دائماً."
+            },
+            "en": {
+              "why": "Each k bump multiplies rerank+tokens.",
+              "how": "Start k=20→5; measure; dims 768 vs 1024.",
+              "tradeoffs": "Marginal quality vs money.",
+              "examples": "A/B on a 5% slice.",
+              "mistakes": "Always k=100 “to be safe”."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Semantic Cache كمشروع توفير له OKR",
+            "en": "Semantic Cache as a savings project with OKRs"
+          },
+          "detail": {
+            "ar": {
+              "why": "التوفير مش صدفة — هدف.",
+              "how": "OKR: hit rate ≥30% على FAQ مع معدل stale <1%.",
+              "tradeoffs": "هدف hit عالي يزيد خطر الخطأ.",
+              "examples": "لوحة توفير $ شهري.",
+              "mistakes": "تبني كاش من غير مقياس."
+            },
+            "en": {
+              "why": "Savings are not accidental — set a target.",
+              "how": "OKR: ≥30% FAQ hit rate with <1% stale.",
+              "tradeoffs": "High hit targets raise error risk.",
+              "examples": "Monthly $ savings dashboard.",
+              "mistakes": "Building cache without metrics."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "قارن تكلفة Amazon Q Business / Kendra vs بناء داخلي",
+            "en": "Compare Amazon Q Business / Kendra vs build cost"
+          },
+          "detail": {
+            "ar": {
+              "why": "Staff يقرر build vs buy.",
+              "how": "احسب TCO سنتين: هندسة + تشغيل + توكنات مقابل اشتراك؛ شوف #/aws/amazon-q-business و #/aws/amazon-kendra.",
+              "tradeoffs": "Buy أسرع vs قيود تخصيص.",
+              "examples": "POC أسبوعين بأرقام حقيقية.",
+              "mistakes": "تقارن السعر فقط وتتجاهل فجوة ACL."
+            },
+            "en": {
+              "why": "Staff decides build vs buy.",
+              "how": "Compute 2-year TCO: eng+ops+tokens vs subscription; see #/aws/amazon-q-business and #/aws/amazon-kendra.",
+              "tradeoffs": "Buy faster vs customization limits.",
+              "examples": "Two-week POC with real numbers.",
+              "mistakes": "Comparing sticker price only and ignoring ACL gaps."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "staff-security",
+      "title": {
+        "ar": "Staff: الأمن والامتثال",
+        "en": "Staff: security & compliance"
+      },
+      "shortTitle": {
+        "ar": "Security",
+        "en": "Security"
+      },
+      "prompt": {
+        "ar": "صمم حدود ثقة ودفاعات حقن.",
+        "en": "Design trust boundaries and injection defenses."
+      },
+      "level": "staff",
+      "items": [
+        {
+          "text": {
+            "ar": "حدود ثقة: IdP → API → فهرس → LLM؛ Encryption في كل طبقة",
+            "en": "Trust boundaries: IdP → API → index → LLM; Encryption everywhere"
+          },
+          "detail": {
+            "ar": {
+              "why": "ارسم حدود البيانات الحساسة.",
+              "how": "Cognito JWT؛ IAM للأدوار؛ تشفير S3/OS؛ ممنوع مفاتيح طويلة في اللوجات.",
+              "tradeoffs": "حماية أعلى تعقيد.",
+              "examples": "#/aws/aws-iam + KMS.",
+              "mistakes": "مفتاح خدمة واسع على كل الـ indexes."
+            },
+            "en": {
+              "why": "Draw sensitive-data boundaries.",
+              "how": "Cognito JWT; IAM roles; encrypt S3/OS; no long-lived keys in logs.",
+              "tradeoffs": "More protection, more complexity.",
+              "examples": "#/aws/aws-iam + KMS.",
+              "mistakes": "One wide service role over all indexes."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "Threat model لـ Prompt Injection وسرقة سياق عبر RAG",
+            "en": "Threat model for Prompt Injection and RAG context theft"
+          },
+          "detail": {
+            "ar": {
+              "why": "هاجم كخصم داخلي وخارجي.",
+              "how": "سيناريوهات: مستند سام، سؤال يحاول يطلع مجموعات أخرى، تسريب عبر الكاش الدلالي.",
+              "tradeoffs": "وقت red-team vs سرعة تسليم.",
+              "examples": "جدول تهديدات STRIDE مبسّط.",
+              "mistakes": "threat model من غير اختبار."
+            },
+            "en": {
+              "why": "Attack as insider and outsider.",
+              "how": "Scenarios: poisoned doc, question probing other groups, semantic-cache leakage.",
+              "tradeoffs": "Red-team time vs delivery speed.",
+              "examples": "Simple STRIDE table.",
+              "mistakes": "Threat model with no tests."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "سياسة احتفاظ QueryLog وPII redaction",
+            "en": "QueryLog retention and PII redaction policy"
+          },
+          "detail": {
+            "ar": {
+              "why": "الأسئلة نفسها ممكن تبقى حساسة.",
+              "how": "احذف/اخفِ؛ مدة احتفاظ؛ وصول على أساس الدور.",
+              "tradeoffs": "احتفاظ طويل للتحقيق vs خصوصية.",
+              "examples": "تصنيف تلقائي للـ PII.",
+              "mistakes": "تخزين كل الـ prompts للأبد."
+            },
+            "en": {
+              "why": "Questions themselves can be sensitive.",
+              "how": "Redact; retention window; role-based access.",
+              "tradeoffs": "Long retention for forensics vs privacy.",
+              "examples": "Automatic PII classification.",
+              "mistakes": "Keeping every prompt forever."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "فصل البيئات ومفاتيح Bedrock؛ منع بيانات prod في حسابات تجارب",
+            "en": "Env separation and Bedrock keys; no prod data in experiment accounts"
+          },
+          "detail": {
+            "ar": {
+              "why": "حساب تجارب مسرب = كارثة امتثال.",
+              "how": "حسابات AWS منفصلة؛ بوابة موافقة على نسخ البيانات؛ Guardrails إلزامي في prod.",
+              "tradeoffs": "عزل صارم يبطئ التجارب.",
+              "examples": "Infrastructure as code لكل حساب.",
+              "mistakes": "نسخ dump من prod للابتوب."
+            },
+            "en": {
+              "why": "A leaky experiment account is a compliance disaster.",
+              "how": "Separate AWS accounts; approval gate for data copies; mandatory Guardrails in prod.",
+              "tradeoffs": "Strict isolation slows experiments.",
+              "examples": "IaC per account.",
+              "mistakes": "Copying prod dumps to laptops."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "staff-dr",
+      "title": {
+        "ar": "Staff: التعافي والنمو",
+        "en": "Staff: DR & growth"
+      },
+      "shortTitle": {
+        "ar": "DR",
+        "en": "DR"
+      },
+      "prompt": {
+        "ar": "خطط للفشل وإعادة البناء والنمو.",
+        "en": "Plan for failure, rebuilds, and growth."
+      },
+      "level": "staff",
+      "items": [
+        {
+          "text": {
+            "ar": "RPO/RTO للفهرس والـ object store؛ نسخة عبر المنطقة",
+            "en": "RPO/RTO for index and object store; cross-region copy"
+          },
+          "detail": {
+            "ar": {
+              "why": "ضياع الفهرس يوقف المساعد بالكامل.",
+              "how": "S3 replicate؛ snapshots لـ OpenSearch؛ runbook إعادة بناء من المصدر؛ هدف RTO ساعات مش أيام.",
+              "tradeoffs": "DR نشط أغلى.",
+              "examples": "تمرين استعادة ربع سنوي.",
+              "mistakes": "تعتمد على «الفهرس يتبنى تاني بسهولة» من غير قياس."
+            },
+            "en": {
+              "why": "Losing the index stops the assistant entirely.",
+              "how": "S3 replicate; OpenSearch snapshots; rebuild-from-source runbook; RTO in hours not days.",
+              "tradeoffs": "Active DR costs more.",
+              "examples": "Quarterly restore drill.",
+              "mistakes": "Assuming “we can just rebuild” without timing it."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "فشل جزئي: OpenSearch down → وضع بحث كلمات فقط أو read-only cache",
+            "en": "Partial failure: OpenSearch down → keyword-only or read-only cache"
+          },
+          "detail": {
+            "ar": {
+              "why": "Fallback أحسن من outage كامل.",
+              "how": "Mode degraded معلن؛ Semantic Cache read-only؛ أو BM25 على نسخة صغيرة.",
+              "tradeoffs": "جودة أقل مقبولة لفترة.",
+              "examples": "Feature flag للوضع.",
+              "mistakes": "500 صامت للمستخدم."
+            },
+            "en": {
+              "why": "Degraded mode beats total outage.",
+              "how": "Announce degraded mode; Semantic Cache read-only; or BM25 on a warm subset.",
+              "tradeoffs": "Lower quality acceptable briefly.",
+              "examples": "Feature flag the mode.",
+              "mistakes": "Silent 500s to users."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "نمو الكوربوس 10×: طبقات تخزين، quantize، أرشفة",
+            "en": "10× corpus growth: tiering, quantization, archival"
+          },
+          "detail": {
+            "ar": {
+              "why": "النمو يضرب التخزين والـ ANN.",
+              "how": "quantize؛ أرشفة مستندات قديمة لبحث أبطأ؛ فهرس ساخن للـ 12 شهر.",
+              "tradeoffs": "دقة على القديم vs مساحة.",
+              "examples": "Lifecycle على S3.",
+              "mistakes": "تشتري عقد أكبر للأبد من غير سياسة أرشفة."
+            },
+            "en": {
+              "why": "Growth hits storage and ANN.",
+              "how": "Quantize; archive old docs to slower search; hot index for 12 months.",
+              "tradeoffs": "Accuracy on cold data vs space.",
+              "examples": "S3 lifecycle rules.",
+              "mistakes": "Buying bigger nodes forever with no archive policy."
+            }
+          }
+        },
+        {
+          "text": {
+            "ar": "تشغيل المنظمة: ملكية المعلومة، on-call، ميزانية eval",
+            "en": "Org ops: knowledge ownership, on-call, eval budget"
+          },
+          "detail": {
+            "ar": {
+              "why": "التقنية لوحدها مش كفاية على Staff.",
+              "how": "كل نطاق معرفة له owner؛ on-call للـ pipeline؛ ميزانية شهرية لمراجعين بشريين.",
+              "tradeoffs": "مركزية vs لا مركزية الملاك.",
+              "examples": "RACI واضح.",
+              "mistakes": "تعتبر المساعد «مشروع ML» من غير مالك محتوى."
+            },
+            "en": {
+              "why": "Tech alone is not enough at Staff level.",
+              "how": "Each knowledge domain has an owner; pipeline on-call; monthly budget for human reviewers.",
+              "tradeoffs": "Central vs federated owners.",
+              "examples": "Clear RACI.",
+              "mistakes": "Treating the assistant as “an ML project” with no content owner."
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "capacity": {
+    "variables": [
+      {
+        "id": "docsTotal",
+        "label": {
+          "ar": "عدد المستندات",
+          "en": "Documents"
+        },
+        "unit": {
+          "ar": "doc",
+          "en": "docs"
+        },
+        "default": 5000000,
+        "role": "input"
+      },
+      {
+        "id": "avgDocPages",
+        "label": {
+          "ar": "متوسط صفحات/مستند",
+          "en": "Avg pages/doc"
+        },
+        "unit": {
+          "ar": "صفحة",
+          "en": "pages"
+        },
+        "default": 3,
+        "role": "assumption",
+        "range": {
+          "goodMin": 1,
+          "goodMax": 8,
+          "okMin": 1,
+          "okMax": 20
+        },
+        "rangeHint": {
+          "ar": "سياسات قصيرة غالباً 1–5؛ التصميمات أطول",
+          "en": "Policies often 1–5; designs run longer"
+        }
+      },
+      {
+        "id": "chunksPerPage",
+        "label": {
+          "ar": "Chunks لكل صفحة",
+          "en": "Chunks per page"
+        },
+        "unit": {
+          "ar": "chunk",
+          "en": "chunks"
+        },
+        "default": 2,
+        "role": "assumption",
+        "range": {
+          "goodMin": 1,
+          "goodMax": 4,
+          "okMin": 1,
+          "okMax": 8
+        },
+        "rangeHint": {
+          "ar": "مع overlap خفيف",
+          "en": "With light overlap"
+        }
+      },
+      {
+        "id": "embedDims",
+        "label": {
+          "ar": "أبعاد الـ Embedding",
+          "en": "Embedding dims"
+        },
+        "unit": {
+          "ar": "بُعد",
+          "en": "dims"
+        },
+        "default": 1024,
+        "role": "assumption",
+        "range": {
+          "goodMin": 384,
+          "goodMax": 1024,
+          "okMin": 256,
+          "okMax": 4096
+        },
+        "rangeHint": {
+          "ar": "768–1024 شائع",
+          "en": "768–1024 common"
+        }
+      },
+      {
+        "id": "queryQps",
+        "label": {
+          "ar": "Query QPS (ذروة)",
+          "en": "Peak query QPS"
+        },
+        "unit": {
+          "ar": "طلب/ث",
+          "en": "req/s"
+        },
+        "default": 400,
+        "role": "input"
+      },
+      {
+        "id": "cacheHitRate",
+        "label": {
+          "ar": "نسبة إصابة Semantic Cache",
+          "en": "Semantic cache hit rate"
+        },
+        "unit": {
+          "ar": "نسبة",
+          "en": "ratio"
+        },
+        "default": 0.35,
+        "role": "assumption",
+        "range": {
+          "goodMin": 0.2,
+          "goodMax": 0.5,
+          "okMin": 0.05,
+          "okMax": 0.8
+        },
+        "rangeHint": {
+          "ar": "FAQ داخلي غالباً 20–50%",
+          "en": "Internal FAQ often 20–50%"
+        }
+      },
+      {
+        "id": "tokensPerAnswer",
+        "label": {
+          "ar": "توكنات توليد/إجابة",
+          "en": "Output tokens/answer"
+        },
+        "unit": {
+          "ar": "token",
+          "en": "tokens"
+        },
+        "default": 500,
+        "role": "assumption",
+        "range": {
+          "goodMin": 200,
+          "goodMax": 800,
+          "okMin": 50,
+          "okMax": 2000
+        },
+        "rangeHint": {
+          "ar": "إجابة مختصرة مع مصادر",
+          "en": "Short answer with sources"
+        }
+      },
+      {
+        "id": "qpsPerApi",
+        "label": {
+          "ar": "قدرة API instance",
+          "en": "API instance capacity"
+        },
+        "unit": {
+          "ar": "طلب/ث",
+          "en": "req/s"
+        },
+        "default": 50,
+        "role": "assumption",
+        "range": {
+          "goodMin": 20,
+          "goodMax": 100,
+          "okMin": 10,
+          "okMax": 200
+        },
+        "rangeHint": {
+          "ar": "بعد I/O لـ OpenSearch/Bedrock",
+          "en": "After OpenSearch/Bedrock I/O"
+        }
+      }
+    ],
+    "metrics": [
+      {
+        "id": "chunksTotal",
+        "label": {
+          "ar": "إجمالي الـ Chunks",
+          "en": "Total chunks"
+        },
+        "unit": {
+          "ar": "chunk",
+          "en": "chunks"
+        },
+        "format": "count",
+        "expr": "docsTotal * avgDocPages * chunksPerPage",
+        "display": [
+          {
+            "var": "docsTotal"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "avgDocPages"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "chunksPerPage"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "vectorGb",
+        "label": {
+          "ar": "تخزين متجهات خام (GB)",
+          "en": "Raw vector storage (GB)"
+        },
+        "unit": {
+          "ar": "GB",
+          "en": "GB"
+        },
+        "format": "storage",
+        "expr": "chunksTotal * embedDims * 4 / 1e9",
+        "display": [
+          {
+            "ref": "chunksTotal"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "embedDims"
+          },
+          {
+            "text": " × 4 ÷ 1e9"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "llmQps",
+        "label": {
+          "ar": "LLM QPS بعد الكاش",
+          "en": "LLM QPS after cache"
+        },
+        "unit": {
+          "ar": "طلب/ث",
+          "en": "req/s"
+        },
+        "format": "qps",
+        "expr": "queryQps * (1 - cacheHitRate)",
+        "display": [
+          {
+            "var": "queryQps"
+          },
+          {
+            "text": " × (1 − "
+          },
+          {
+            "var": "cacheHitRate"
+          },
+          {
+            "text": ")"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "outTokensPerSec",
+        "label": {
+          "ar": "توكنات توليد/ث",
+          "en": "Output tokens/sec"
+        },
+        "unit": {
+          "ar": "token/s",
+          "en": "token/s"
+        },
+        "format": "qps",
+        "expr": "llmQps * tokensPerAnswer",
+        "display": [
+          {
+            "ref": "llmQps"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "tokensPerAnswer"
+          }
+        ],
+        "practice": false
+      },
+      {
+        "id": "apiServers",
+        "label": {
+          "ar": "عدد API instances",
+          "en": "API instances"
+        },
+        "unit": {
+          "ar": "instance",
+          "en": "instances"
+        },
+        "format": "count",
+        "expr": "ceil(queryQps / qpsPerApi)",
+        "display": [
+          {
+            "text": "ceil("
+          },
+          {
+            "var": "queryQps"
+          },
+          {
+            "text": " ÷ "
+          },
+          {
+            "var": "qpsPerApi"
+          },
+          {
+            "text": ")"
+          }
+        ],
+        "practice": true
+      }
+    ],
+    "steps": [
+      {
+        "ar": "1) chunks = docs × صفحات × chunks/صفحة.",
+        "en": "1) chunks = docs × pages × chunks/page."
+      },
+      {
+        "ar": "2) تخزين المتجهات الخام ≈ chunks × dims × 4 بايت (زيد 2–3× لـ HNSW).",
+        "en": "2) Raw vectors ≈ chunks × dims × 4 bytes (add 2–3× for HNSW)."
+      },
+      {
+        "ar": "3) LLM QPS = queryQps × (1 − cacheHitRate).",
+        "en": "3) LLM QPS = queryQps × (1 − cacheHitRate)."
+      },
+      {
+        "ar": "4) توكنات/ث = LLM QPS × tokens/إجابة — أساس التكلفة.",
+        "en": "4) Tokens/sec = LLM QPS × tokens/answer — drives cost."
+      },
+      {
+        "ar": "5) API instances = ceil(queryQps ÷ قدرة الـ instance).",
+        "en": "5) API instances = ceil(queryQps ÷ instance capacity)."
+      }
+    ]
+  },
+  "chaos": [
+    {
+      "id": "stale-index",
+      "title": {
+        "ar": "فهرس متأخر 2 ساعة",
+        "en": "Index lagging 2 hours"
+      },
+      "description": {
+        "ar": "S3 استقبل سياسات جديدة لكن البحث لسه قديم؛ ناس بتاخد إجازات غلط.",
+        "en": "S3 got new policies but search is stale; people get wrong leave answers."
+      },
+      "afterStage": "monitoring",
+      "seconds": 90,
+      "checklist": [
+        {
+          "ar": "أعلن degraded/freshness breach",
+          "en": "Announce degraded/freshness breach"
+        },
+        {
+          "ar": "شوف عمر طابور الـ ingest وDLQ",
+          "en": "Check ingest queue age and DLQ"
+        },
+        {
+          "ar": "وسّع Workers أو اوقف jobs ثانوية",
+          "en": "Scale workers or pause secondary jobs"
+        },
+        {
+          "ar": "ابطال Semantic Cache للمسارات المتأثرة",
+          "en": "Invalidate Semantic Cache for affected paths"
+        }
+      ]
+    },
+    {
+      "id": "bedrock-throttle",
+      "title": {
+        "ar": "Bedrock يرجّع ThrottlingException",
+        "en": "Bedrock returns ThrottlingException"
+      },
+      "description": {
+        "ar": "الذروة كسرت الحصة؛ TTFT طار فوق SLA.",
+        "en": "Peak blew the quota; TTFT blew past SLA."
+      },
+      "afterStage": "bottlenecks",
+      "seconds": 75,
+      "checklist": [
+        {
+          "ar": "فعّل Rate Limiting/load shedding per tenant",
+          "en": "Enable per-tenant rate limiting/load shedding"
+        },
+        {
+          "ar": "Fallback لموديل أصغر أو طابور غير تفاعلي",
+          "en": "Fallback to smaller model or non-interactive queue"
+        },
+        {
+          "ar": "زيد اعتماد Semantic Cache مؤقتاً",
+          "en": "Lean harder on Semantic Cache temporarily"
+        },
+        {
+          "ar": "اطلب رفع حصة / provisioned throughput",
+          "en": "Request quota raise / provisioned throughput"
+        }
+      ]
+    },
+    {
+      "id": "acl-near-miss",
+      "title": {
+        "ar": "شك في تسرّب ACL",
+        "en": "Suspected ACL leak"
+      },
+      "description": {
+        "ar": "مستخدم بلّغ إنه شاف عنوان مستند مش المفروض. SEV1.",
+        "en": "User reports seeing a doc title they should not. SEV1."
+      },
+      "afterStage": "followup1",
+      "seconds": 120,
+      "checklist": [
+        {
+          "ar": "أوقف ask أو حوّله لوضع رفض آمن",
+          "en": "Stop ask or switch to safe-refuse mode"
+        },
+        {
+          "ar": "راجع QueryLog للـ chunkIds",
+          "en": "Inspect QueryLog chunkIds"
+        },
+        {
+          "ar": "أصلح فلتر ACL وأعد اختبار recall=0 للسري",
+          "en": "Fix ACL filter; retest secret recall=0"
+        },
+        {
+          "ar": "ابطال الكاش؛ بلّغ الامتثال",
+          "en": "Invalidate caches; notify compliance"
+        }
+      ]
+    }
+  ],
+  "tradeoffs": [
+    {
+      "id": "managed-vs-custom",
+      "question": {
+        "ar": "MVP خلال شهر: Knowledge Bases ولا pipeline مخصص؟",
+        "en": "MVP in a month: Knowledge Bases or custom pipeline?"
+      },
+      "optionA": {
+        "ar": "Knowledge Bases for Amazon Bedrock",
+        "en": "Knowledge Bases for Amazon Bedrock"
+      },
+      "optionB": {
+        "ar": "Pipeline مخصص (S3+OS+Bedrock)",
+        "en": "Custom pipeline (S3+OS+Bedrock)"
+      },
+      "expected": "A",
+      "expectedNote": {
+        "ar": "للـ MVP السريع A؛ انتقل لـ B عند حدود ACL/Hybrid.",
+        "en": "A for fast MVP; move to B when ACL/Hybrid limits hit."
+      },
+      "prosA": {
+        "ar": "سرعة، أقل ops، تكامل Guardrails",
+        "en": "Speed, less ops, Guardrails integration"
+      },
+      "consA": {
+        "ar": "تحكم أقل في ACL الهجين والتكلفة الدقيقة",
+        "en": "Less control over hybrid ACL and fine cost"
+      },
+      "prosB": {
+        "ar": "تحكم كامل وHybrid مضبوط",
+        "en": "Full control and tuned hybrid"
+      },
+      "consB": {
+        "ar": "وقت هندسة أطول",
+        "en": "Longer engineering time"
+      },
+      "whenOtherWins": {
+        "ar": "B يفوز مع متطلبات امتثال/ACL صارمة من اليوم الأول.",
+        "en": "B wins with strict compliance/ACL from day one."
+      }
+    },
+    {
+      "id": "hybrid-vs-dense",
+      "question": {
+        "ar": "البحث: dense فقط ولا Hybrid Search؟",
+        "en": "Retrieval: dense-only or Hybrid Search?"
+      },
+      "optionA": {
+        "ar": "Hybrid (BM25 + vectors)",
+        "en": "Hybrid (BM25 + vectors)"
+      },
+      "optionB": {
+        "ar": "Dense فقط",
+        "en": "Dense-only"
+      },
+      "expected": "A",
+      "expectedNote": {
+        "ar": "Enterprise فيها أكواد وIDs → Hybrid افتراضي.",
+        "en": "Enterprise with codes/IDs → hybrid default."
+      },
+      "prosA": {
+        "ar": "أفضل على المعرفات النادرة",
+        "en": "Better on rare identifiers"
+      },
+      "consA": {
+        "ar": "فهرسين وضبط",
+        "en": "Two indexes and tuning"
+      },
+      "prosB": {
+        "ar": "أبسط وأرخص شوية",
+        "en": "Simpler and a bit cheaper"
+      },
+      "consB": {
+        "ar": "يضعف على الأرقام والرموز",
+        "en": "Weak on numbers/codes"
+      },
+      "whenOtherWins": {
+        "ar": "B لو الكوربوس نثري نظيف والأسئلة دلالية فقط.",
+        "en": "B if corpus is clean prose and queries are purely semantic."
+      }
+    },
+    {
+      "id": "cache-aggression",
+      "question": {
+        "ar": "Semantic Cache: عتبة 0.92 ولا 0.98؟",
+        "en": "Semantic Cache: threshold 0.92 or 0.98?"
+      },
+      "optionA": {
+        "ar": "0.98 (أتحفظ)",
+        "en": "0.98 (conservative)"
+      },
+      "optionB": {
+        "ar": "0.92 (أوفر)",
+        "en": "0.92 (aggressive)"
+      },
+      "expected": "A",
+      "expectedNote": {
+        "ar": "ابدأ متحفظاً مع قياس stale؛ خفّف بحذر.",
+        "en": "Start conservative; relax only with stale metrics."
+      },
+      "prosA": {
+        "ar": "أقل stale وأأمن للـ ACL",
+        "en": "Less stale, safer for ACL"
+      },
+      "consA": {
+        "ar": "hit rate أقل → تكلفة أعلى",
+        "en": "Lower hit rate → higher cost"
+      },
+      "prosB": {
+        "ar": "توفير توكنات أكبر",
+        "en": "Bigger token savings"
+      },
+      "consB": {
+        "ar": "خطر إجابات غلط/قديمة",
+        "en": "Wrong/stale answer risk"
+      },
+      "whenOtherWins": {
+        "ar": "B على FAQ ثابتة جداً بعد ما تثبت الإبطال.",
+        "en": "B on very stable FAQs after invalidation is proven."
+      }
+    }
+  ],
+  "drawing": {
+    "components": [
+      "client",
+      "lb",
+      "api",
+      "cache",
+      "router",
+      "db",
+      "storage",
+      "queue",
+      "worker",
+      "dlq",
+      "monitoring"
+    ],
+    "edges": [
+      {
+        "from": "client",
+        "to": "lb",
+        "label": {
+          "ar": "ask",
+          "en": "ask"
+        }
+      },
+      {
+        "from": "lb",
+        "to": "api",
+        "label": {
+          "ar": "توزيع",
+          "en": "distribute"
+        }
+      },
+      {
+        "from": "api",
+        "to": "cache",
+        "label": {
+          "ar": "semantic cache",
+          "en": "semantic cache"
+        }
+      },
+      {
+        "from": "api",
+        "to": "router",
+        "label": {
+          "ar": "ACL filter",
+          "en": "ACL filter"
+        }
+      },
+      {
+        "from": "router",
+        "to": "db",
+        "label": {
+          "ar": "hybrid retrieve",
+          "en": "hybrid retrieve"
+        }
+      },
+      {
+        "from": "storage",
+        "to": "queue",
+        "label": {
+          "ar": "doc events",
+          "en": "doc events"
+        }
+      },
+      {
+        "from": "queue",
+        "to": "worker",
+        "label": {
+          "ar": "chunk+embed",
+          "en": "chunk+embed"
+        }
+      },
+      {
+        "from": "worker",
+        "to": "db",
+        "label": {
+          "ar": "index write",
+          "en": "index write"
+        }
+      },
+      {
+        "from": "queue",
+        "to": "dlq",
+        "label": {
+          "ar": "poison",
+          "en": "poison"
+        }
+      },
+      {
+        "from": "api",
+        "to": "monitoring",
+        "label": {
+          "ar": "metrics",
+          "en": "metrics"
+        }
+      },
+      {
+        "from": "worker",
+        "to": "monitoring",
+        "label": {
+          "ar": "lag/errors",
+          "en": "lag/errors"
+        }
+      }
+    ],
+    "referenceLayout": [
+      {
+        "type": "client",
+        "x": 40,
+        "y": 40
+      },
+      {
+        "type": "lb",
+        "x": 160,
+        "y": 40
+      },
+      {
+        "type": "api",
+        "x": 280,
+        "y": 40
+      },
+      {
+        "type": "cache",
+        "x": 440,
+        "y": 40
+      },
+      {
+        "type": "router",
+        "x": 280,
+        "y": 130
+      },
+      {
+        "type": "db",
+        "x": 440,
+        "y": 130
+      },
+      {
+        "type": "storage",
+        "x": 40,
+        "y": 230
+      },
+      {
+        "type": "queue",
+        "x": 160,
+        "y": 230
+      },
+      {
+        "type": "worker",
+        "x": 280,
+        "y": 230
+      },
+      {
+        "type": "dlq",
+        "x": 160,
+        "y": 320
+      },
+      {
+        "type": "monitoring",
+        "x": 440,
+        "y": 320
+      }
+    ],
+    "containers": [
+      {
+        "id": "query-path",
+        "label": {
+          "ar": "مسار السؤال",
+          "en": "Query path"
+        },
+        "x": 20,
+        "y": 10,
+        "w": 500,
+        "h": 180
+      },
+      {
+        "id": "ingest-path",
+        "label": {
+          "ar": "مسار الفهرسة",
+          "en": "Ingest path"
+        },
+        "x": 20,
+        "y": 200,
+        "w": 340,
+        "h": 160
+      }
+    ]
+  },
+  "flows": [
+    {
+      "id": "query-miss",
+      "title": {
+        "ar": "سؤال مع cache miss",
+        "en": "Ask with cache miss"
+      },
+      "steps": [
+        {
+          "id": "q1",
+          "caption": {
+            "ar": "الموظف يرسل سؤالاً",
+            "en": "Employee sends a question"
+          },
+          "nodes": [
+            "client",
+            "lb"
+          ],
+          "edgeKeys": [
+            "client->lb"
+          ],
+          "packet": {
+            "from": "client",
+            "to": "lb"
+          }
+        },
+        {
+          "id": "q2",
+          "caption": {
+            "ar": "LB يمرّر للـ API",
+            "en": "LB forwards to API"
+          },
+          "nodes": [
+            "lb",
+            "api"
+          ],
+          "edgeKeys": [
+            "lb->api"
+          ],
+          "packet": {
+            "from": "lb",
+            "to": "api"
+          }
+        },
+        {
+          "id": "q3",
+          "caption": {
+            "ar": "فحص Semantic Cache → miss",
+            "en": "Semantic Cache lookup → miss"
+          },
+          "nodes": [
+            "api",
+            "cache"
+          ],
+          "edgeKeys": [
+            "api->cache"
+          ],
+          "packet": {
+            "from": "api",
+            "to": "cache"
+          }
+        },
+        {
+          "id": "q4",
+          "caption": {
+            "ar": "API يطبّق ACL عبر Router",
+            "en": "API applies ACL via Router"
+          },
+          "nodes": [
+            "api",
+            "router"
+          ],
+          "edgeKeys": [
+            "api->router"
+          ],
+          "packet": {
+            "from": "api",
+            "to": "router"
+          }
+        },
+        {
+          "id": "q5",
+          "caption": {
+            "ar": "Hybrid retrieve من الفهرس",
+            "en": "Hybrid retrieve from index"
+          },
+          "nodes": [
+            "router",
+            "db"
+          ],
+          "edgeKeys": [
+            "router->db"
+          ],
+          "packet": {
+            "from": "router",
+            "to": "db"
+          }
+        },
+        {
+          "id": "q6",
+          "caption": {
+            "ar": "Metrics على المسار",
+            "en": "Emit path metrics"
+          },
+          "nodes": [
+            "api",
+            "monitoring"
+          ],
+          "edgeKeys": [
+            "api->monitoring"
+          ],
+          "packet": {
+            "from": "api",
+            "to": "monitoring"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ingest",
+      "title": {
+        "ar": "فهرسة مستند جديد",
+        "en": "Ingest a new document"
+      },
+      "steps": [
+        {
+          "id": "i1",
+          "caption": {
+            "ar": "مستند يصل إلى Object Storage",
+            "en": "Document lands in object storage"
+          },
+          "nodes": [
+            "storage",
+            "queue"
+          ],
+          "edgeKeys": [
+            "storage->queue"
+          ],
+          "packet": {
+            "from": "storage",
+            "to": "queue"
+          }
+        },
+        {
+          "id": "i2",
+          "caption": {
+            "ar": "Worker يقطّع ويعمل Embeddings",
+            "en": "Worker chunks and embeds"
+          },
+          "nodes": [
+            "queue",
+            "worker"
+          ],
+          "edgeKeys": [
+            "queue->worker"
+          ],
+          "packet": {
+            "from": "queue",
+            "to": "worker"
+          }
+        },
+        {
+          "id": "i3",
+          "caption": {
+            "ar": "كتابة Hybrid index",
+            "en": "Write hybrid index"
+          },
+          "nodes": [
+            "worker",
+            "db"
+          ],
+          "edgeKeys": [
+            "worker->db"
+          ],
+          "packet": {
+            "from": "worker",
+            "to": "db"
+          }
+        },
+        {
+          "id": "i4",
+          "caption": {
+            "ar": "مراقبة lag الفهرسة",
+            "en": "Monitor ingest lag"
+          },
+          "nodes": [
+            "worker",
+            "monitoring"
+          ],
+          "edgeKeys": [
+            "worker->monitoring"
+          ],
+          "packet": {
+            "from": "worker",
+            "to": "monitoring"
+          }
+        }
+      ]
+    },
+    {
+      "id": "poison",
+      "title": {
+        "ar": "رسالة سمّية إلى DLQ",
+        "en": "Poison message to DLQ"
+      },
+      "steps": [
+        {
+          "id": "p1",
+          "caption": {
+            "ar": "حدث مستند تالف للطابور",
+            "en": "Corrupt doc event enqueued"
+          },
+          "nodes": [
+            "storage",
+            "queue"
+          ],
+          "edgeKeys": [
+            "storage->queue"
+          ],
+          "packet": {
+            "from": "storage",
+            "to": "queue"
+          }
+        },
+        {
+          "id": "p2",
+          "caption": {
+            "ar": "فشل متكرر → DLQ",
+            "en": "Repeated failure → DLQ"
+          },
+          "nodes": [
+            "queue",
+            "dlq"
+          ],
+          "edgeKeys": [
+            "queue->dlq"
+          ],
+          "packet": {
+            "from": "queue",
+            "to": "dlq"
+          }
+        }
+      ]
+    }
+  ]
+}

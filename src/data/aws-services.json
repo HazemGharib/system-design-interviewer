@@ -1008,7 +1008,8 @@
         "object-storage",
         "presigned-url",
         "multipart-upload",
-        "encryption"
+        "encryption",
+        "chunking"
       ],
       "tags": [
         "objects",
@@ -1777,7 +1778,8 @@
         "ttl",
         "replication",
         "sharding",
-        "hot-key"
+        "hot-key",
+        "semantic-cache"
       ],
       "tags": [
         "cache",
@@ -2949,7 +2951,9 @@
         "aws-lambda"
       ],
       "termIds": [
-        "authn-authz"
+        "authn-authz",
+        "acl-filtering",
+        "multi-tenancy"
       ],
       "tags": [
         "authentication",
@@ -3842,7 +3846,9 @@
       "termIds": [
         "event-driven",
         "idempotency",
-        "serverless"
+        "serverless",
+        "saga-orchestration",
+        "rag"
       ],
       "tags": [
         "workflow",
@@ -4579,7 +4585,11 @@
       ],
       "termIds": [
         "sharding",
-        "observability"
+        "observability",
+        "vector-database",
+        "hybrid-search",
+        "inverted-index",
+        "reranking"
       ],
       "tags": [
         "search",
@@ -5146,7 +5156,8 @@
         "amazon-timestream"
       ],
       "termIds": [
-        "observability"
+        "observability",
+        "slo"
       ],
       "tags": [
         "monitoring",
@@ -5722,7 +5733,8 @@
         "serverless",
         "event-driven",
         "idempotency",
-        "observability"
+        "observability",
+        "chunking"
       ],
       "tags": [
         "functions",
@@ -6028,7 +6040,11 @@
       ],
       "termIds": [
         "api-gateway",
-        "rate-limiting"
+        "rate-limiting",
+        "rag",
+        "embeddings",
+        "hallucination",
+        "query-rewrite"
       ],
       "tags": [
         "generative-ai",
@@ -6174,7 +6190,13 @@
         "amazon-kendra",
         "amazon-opensearch-service"
       ],
-      "termIds": [],
+      "termIds": [
+        "rag",
+        "chunking",
+        "embeddings",
+        "vector-database",
+        "citation-grounding"
+      ],
       "tags": [
         "rag",
         "embeddings",
@@ -6247,7 +6269,9 @@
         "aws-iam"
       ],
       "termIds": [
-        "authn-authz"
+        "authn-authz",
+        "prompt-injection",
+        "hallucination"
       ],
       "tags": [
         "responsible-ai",
@@ -6605,7 +6629,10 @@
         "amazon-bedrock"
       ],
       "termIds": [
-        "authn-authz"
+        "authn-authz",
+        "rag",
+        "citation-grounding",
+        "semantic-cache"
       ],
       "tags": [
         "enterprise-search",
@@ -7392,7 +7419,10 @@
         "knowledge-bases-for-amazon-bedrock"
       ],
       "termIds": [
-        "authn-authz"
+        "authn-authz",
+        "hybrid-search",
+        "rag",
+        "inverted-index"
       ],
       "tags": [
         "enterprise-search",

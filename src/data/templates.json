@@ -790,6 +790,62 @@
           "direction": "forward"
         }
       ]
+    },
+    "enterprise-rag": {
+      "id": "starter-enterprise-rag",
+      "title": {
+        "ar": "بداية: Enterprise RAG",
+        "en": "Starter: Enterprise RAG"
+      },
+      "description": {
+        "ar": "عميل، LB، API — أكمل الكاش والفهرس ومسار الفهرسة",
+        "en": "Client, LB, API — finish cache, index, and ingest path"
+      },
+      "blocks": [
+        {
+          "id": "s1",
+          "type": "client",
+          "x": 40,
+          "y": 40,
+          "parentId": null
+        },
+        {
+          "id": "s2",
+          "type": "lb",
+          "x": 160,
+          "y": 40,
+          "parentId": null
+        },
+        {
+          "id": "s3",
+          "type": "api",
+          "x": 280,
+          "y": 40,
+          "parentId": null
+        },
+        {
+          "id": "s4",
+          "type": "storage",
+          "x": 40,
+          "y": 200,
+          "parentId": null
+        }
+      ],
+      "containers": [],
+      "edges": [
+        {
+          "id": "e1",
+          "from": "s1",
+          "to": "s2",
+          "direction": "forward"
+        },
+        {
+          "id": "e2",
+          "from": "s2",
+          "to": "s3",
+          "direction": "forward"
+        }
+      ]
     }
   }
 }

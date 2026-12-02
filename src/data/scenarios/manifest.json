@@ -170,6 +170,25 @@
         "ar": "50 دقيقة",
         "en": "50 minutes"
       }
+    },
+    {
+      "id": "enterprise-rag",
+      "title": {
+        "ar": "Enterprise RAG: مساعد أسئلة المستندات",
+        "en": "Enterprise RAG: document Q&A assistant"
+      },
+      "description": {
+        "ar": "صمم شات بوت داخلي يجيب من مستندات الشركة مع استشهادات وACL",
+        "en": "Design an internal chatbot that answers from company docs with citations and ACL"
+      },
+      "difficulty": {
+        "ar": "صعب",
+        "en": "Hard"
+      },
+      "estimatedTime": {
+        "ar": "55 دقيقة",
+        "en": "55 minutes"
+      }
     }
   ]
 }

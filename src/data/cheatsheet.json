@@ -1522,6 +1522,52 @@
       },
       "entries": [
         {
+          "id": "enterprise-rag",
+          "problem": {
+            "ar": "Q&A داخلي من مستندات مع استشهادات وACL",
+            "en": "Internal doc Q&A with citations and ACL"
+          },
+          "patterns": {
+            "ar": "RAG = Chunking + Embeddings + Hybrid Search + Reranking + LLM؛ ACL Filtering at Retrieval؛ Semantic Cache",
+            "en": "RAG = Chunking + Embeddings + Hybrid Search + Reranking + LLM; ACL Filtering at Retrieval; Semantic Cache"
+          },
+          "when": {
+            "ar": "مساعد سياسات/ويكي/تشغيل داخل الشركة",
+            "en": "Internal policy/wiki/ops assistants"
+          },
+          "tradeoffs": {
+            "ar": "تكلفة توكنات وlatency مقابل دقة وقابلية تدقيق؛ managed KB vs مخصص",
+            "en": "Token cost & latency vs accuracy/auditability; managed KB vs custom"
+          },
+          "example": {
+            "ar": "Enterprise RAG على Bedrock + OpenSearch",
+            "en": "Enterprise RAG on Bedrock + OpenSearch"
+          },
+          "tags": [
+            "rag",
+            "search",
+            "security"
+          ],
+          "termIds": [
+            "rag",
+            "embeddings",
+            "vector-database",
+            "chunking",
+            "hybrid-search",
+            "reranking",
+            "semantic-cache",
+            "acl-filtering",
+            "citation-grounding",
+            "prompt-injection",
+            "hallucination",
+            "query-rewrite",
+            "inverted-index",
+            "multi-tenancy",
+            "authn-authz",
+            "observability"
+          ]
+        },
+        {
           "id": "search",
           "problem": {
             "ar": "Full-text search على بيانات كبيرة",

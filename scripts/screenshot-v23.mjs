@@ -20,13 +20,10 @@ async function openAiCategory(page) {
   await page.waitForTimeout(500);
   await ensureEnglish(page);
   await page.waitForSelector('.aws-page', { timeout: 20000 });
-  const aiChip = page.getByRole('tab', { name: /AI|Machine Learning|الذكاء/i }).first();
-  if (await aiChip.count()) {
-    await aiChip.click();
-  } else {
-    // fallback: click button containing AI
-    await page.locator('.aws-seg__btn', { hasText: /AI|Machine/i }).first().click();
-  }
+  // Prefer AI & ML chip (avoid matching Containers)
+  const aiChip = page.locator('.aws-seg__btn', { hasText: /AI\s*&\s*Machine Learning|الذكاء الاصطناعي/i }).first();
+  await aiChip.waitFor({ timeout: 15000 });
+  await aiChip.click();
   await page.waitForTimeout(400);
   await page.waitForSelector('#aws-cat-ai-ml, .aws-section', { timeout: 10000 });
 }

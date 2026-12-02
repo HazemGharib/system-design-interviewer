@@ -301,6 +301,128 @@ export function pointAlongPath(pts: Pt[], t: number): Pt {
   return pts[pts.length - 1];
 }
 
+/** Topo-layer a subset of nodes; positions are local (origin ≈ PAD). */
+function layoutLayersForIds(
+  ids: string[],
+  byId: Map<string, RawBlock>,
+  allEdges: WalkthroughEdge[],
+  orientation: 'horizontal' | 'vertical',
+): Map<string, { x: number; y: number }> {
+  const positions = new Map<string, { x: number; y: number }>();
+  if (!ids.length) return positions;
+
+  const idSet = new Set(ids);
+  const layeringEdges = allEdges.filter(e => idSet.has(e.fromId) && idSet.has(e.toId) && e.fromId !== e.toId);
+  const forwardEdges = breakCycleEdges(layeringEdges);
+
+  const outgoing = new Map<string, string[]>();
+  const indeg = new Map<string, number>();
+  for (const id of ids) {
+    outgoing.set(id, []);
+    indeg.set(id, 0);
+  }
+  for (const e of forwardEdges) {
+    outgoing.get(e.fromId)!.push(e.toId);
+    indeg.set(e.toId, (indeg.get(e.toId) || 0) + 1);
+  }
+
+  const layers: string[][] = [];
+  const placed = new Set<string>();
+  let frontier = ids.filter(id => (indeg.get(id) || 0) === 0);
+  if (!frontier.length) frontier = [ids[0]];
+
+  while (placed.size < ids.length) {
+    const layer = frontier.filter(id => !placed.has(id));
+    if (!layer.length) {
+      const rest = ids.filter(id => !placed.has(id));
+      if (!rest.length) break;
+      rest.sort((a, b) => refOrder(byId.get(a)!, byId.get(b)!, orientation));
+      frontier = [rest[0]];
+      continue;
+    }
+    layer.sort((a, b) => refOrder(byId.get(a)!, byId.get(b)!, orientation));
+    layers.push(layer);
+    layer.forEach(id => placed.add(id));
+    const next: string[] = [];
+    for (const id of layer) {
+      for (const t of outgoing.get(id) || []) {
+        if (placed.has(t)) continue;
+        const predsLeft = forwardEdges.filter(e => e.toId === t && !placed.has(e.fromId)).length;
+        if (predsLeft === 0) next.push(t);
+      }
+    }
+    frontier = [...new Set(next)];
+    if (!frontier.length) {
+      const rest = ids.filter(id => !placed.has(id));
+      if (rest.length) {
+        rest.sort((a, b) => {
+          const da = forwardEdges.filter(e => e.toId === a && !placed.has(e.fromId)).length;
+          const db = forwardEdges.filter(e => e.toId === b && !placed.has(e.fromId)).length;
+          if (da !== db) return da - db;
+          return refOrder(byId.get(a)!, byId.get(b)!, orientation);
+        });
+        frontier = [rest[0]];
+      }
+    }
+  }
+
+  if (orientation === 'horizontal') {
+    let x = 0;
+    for (const layer of layers) {
+      const sized = layer.map(id => byId.get(id)!);
+      const layerW = Math.max(...sized.map(b => b.w));
+      const totalH = sized.reduce((s, b) => s + b.h, 0) + V_GAP * Math.max(0, sized.length - 1);
+      let y = 0;
+      for (const b of sized) {
+        positions.set(b.id, { x, y });
+        y += b.h + V_GAP;
+      }
+      if (totalH < 200) {
+        const offset = (200 - totalH) / 2;
+        for (const b of sized) {
+          const p = positions.get(b.id)!;
+          positions.set(b.id, { x: p.x, y: p.y + offset });
+        }
+      }
+      x += layerW + H_GAP;
+    }
+  } else {
+    let y = 0;
+    for (const layer of layers) {
+      const sized = layer.map(id => byId.get(id)!);
+      const layerH = Math.max(...sized.map(b => b.h));
+      const totalW = sized.reduce((s, b) => s + b.w, 0) + H_GAP * Math.max(0, sized.length - 1);
+      let x = 0;
+      if (totalW < 280) x = (280 - totalW) / 2;
+      for (const b of sized) {
+        positions.set(b.id, { x, y });
+        x += b.w + H_GAP;
+      }
+      y += layerH + V_GAP;
+    }
+  }
+  return positions;
+}
+
+function boundsOf(
+  ids: string[],
+  positions: Map<string, { x: number; y: number }>,
+  byId: Map<string, RawBlock>,
+) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const id of ids) {
+    const p = positions.get(id);
+    const b = byId.get(id);
+    if (!p || !b) continue;
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x + b.w);
+    maxY = Math.max(maxY, p.y + b.h);
+  }
+  if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  return { minX, minY, maxX, maxY };
+}
+
 /** Layered left-to-right (wide) or top-to-bottom (narrow) layout using caller-provided node sizes. */
 export function layoutToWalkthroughGraph(
   drawing: NonNullable<ScenarioJson['drawing']>,
@@ -353,101 +475,91 @@ export function layoutToWalkthroughGraph(
     };
   });
 
-  // Build adjacency for layering. Drop back-edges so cycles (e.g. websocket↔router)
-  // don't collapse the remaining DAG into one vertical column.
-  const ids = rawBlocks.map(b => b.id);
-  const idSet = new Set(ids);
   const byId = new Map(rawBlocks.map(b => [b.id, b]));
-  const layeringEdges = edges.filter(e => idSet.has(e.fromId) && idSet.has(e.toId) && e.fromId !== e.toId);
-  const forwardEdges = breakCycleEdges(layeringEdges);
+  const authoredContainers = drawing.containers || [];
 
-  const outgoing = new Map<string, string[]>();
-  const indeg = new Map<string, number>();
-  for (const id of ids) {
-    outgoing.set(id, []);
-    indeg.set(id, 0);
-  }
-  for (const e of forwardEdges) {
-    outgoing.get(e.fromId)!.push(e.toId);
-    indeg.set(e.toId, (indeg.get(e.toId) || 0) + 1);
-  }
-
-  const layers: string[][] = [];
-  const placed = new Set<string>();
-  let frontier = ids.filter(id => (indeg.get(id) || 0) === 0);
-  if (!frontier.length) frontier = [ids[0]];
-
-  while (placed.size < ids.length) {
-    const layer = frontier.filter(id => !placed.has(id));
-    if (!layer.length) {
-      // Still stuck (shouldn't happen after cycle break): place one node, not all.
-      const rest = ids.filter(id => !placed.has(id));
-      if (!rest.length) break;
-      rest.sort((a, b) => refOrder(byId.get(a)!, byId.get(b)!, orientation));
-      frontier = [rest[0]];
-      continue;
-    }
-    layer.sort((a, b) => refOrder(byId.get(a)!, byId.get(b)!, orientation));
-    layers.push(layer);
-    layer.forEach(id => placed.add(id));
-    const next: string[] = [];
-    for (const id of layer) {
-      for (const t of outgoing.get(id) || []) {
-        if (placed.has(t)) continue;
-        const predsLeft = forwardEdges.filter(e => e.toId === t && !placed.has(e.fromId)).length;
-        if (predsLeft === 0) next.push(t);
-      }
-    }
-    frontier = [...new Set(next)];
-    if (!frontier.length) {
-      const rest = ids.filter(id => !placed.has(id));
-      if (rest.length) {
-        rest.sort((a, b) => {
-          const da = forwardEdges.filter(e => e.toId === a && !placed.has(e.fromId)).length;
-          const db = forwardEdges.filter(e => e.toId === b && !placed.has(e.fromId)).length;
-          if (da !== db) return da - db;
-          return refOrder(byId.get(a)!, byId.get(b)!, orientation);
-        });
-        frontier = [rest[0]];
+  // Membership from authored reference coords (tighter container wins if overlap).
+  const membership = new Map<string, string>();
+  const byArea = [...authoredContainers].sort((a, b) => a.w * a.h - b.w * b.h);
+  for (const c of byArea) {
+    for (const b of rawBlocks) {
+      if (membership.has(b.id)) continue;
+      const cx = b.ox + b.w / 2;
+      const cy = b.oy + b.h / 2;
+      if (cx >= c.x && cx <= c.x + c.w && cy >= c.y && cy <= c.y + c.h) {
+        membership.set(b.id, c.id);
       }
     }
   }
+
+  const populatedGroups = authoredContainers
+    .map(c => ({
+      c,
+      ids: rawBlocks.filter(b => membership.get(b.id) === c.id).map(b => b.id),
+    }))
+    .filter(g => g.ids.length > 0)
+    .sort((a, b) => a.c.y - b.c.y || a.c.x - b.c.x);
+
+  const unassignedIds = rawBlocks.filter(b => !membership.has(b.id)).map(b => b.id);
+  const useGroupedLayout = populatedGroups.length >= 2;
 
   const positions = new Map<string, { x: number; y: number }>();
+  const REGION_GAP = orientation === 'vertical' ? 96 : 72;
+  const TITLE_PAD = 48; // room above nodes for container title
 
-  if (orientation === 'horizontal') {
-    let x = PAD;
-    for (const layer of layers) {
-      const sized = layer.map(id => byId.get(id)!);
-      const layerW = Math.max(...sized.map(b => b.w));
-      const totalH = sized.reduce((s, b) => s + b.h, 0) + V_GAP * Math.max(0, sized.length - 1);
-      let y = PAD;
-      for (const b of sized) {
-        positions.set(b.id, { x, y });
-        y += b.h + V_GAP;
+  if (useGroupedLayout) {
+    // Layout each container as its own subgraph, then stack regions so boxes never overlap.
+    let cursorY = PAD;
+    let maxGroupRight = PAD;
+    for (const g of populatedGroups) {
+      const local = layoutLayersForIds(g.ids, byId, edges, orientation);
+      const b = boundsOf(g.ids, local, byId);
+      const ox = PAD - b.minX;
+      const oy = cursorY + TITLE_PAD - b.minY;
+      for (const id of g.ids) {
+        const p = local.get(id)!;
+        positions.set(id, { x: p.x + ox, y: p.y + oy });
       }
-      if (totalH < 280) {
-        const offset = (280 - totalH) / 2;
-        for (const b of sized) {
-          const p = positions.get(b.id)!;
-          positions.set(b.id, { x: p.x, y: p.y + offset });
-        }
+      const placed = boundsOf(g.ids, positions, byId);
+      maxGroupRight = Math.max(maxGroupRight, placed.maxX);
+      cursorY = placed.maxY + REGION_GAP;
+    }
+    if (unassignedIds.length) {
+      const local = layoutLayersForIds(unassignedIds, byId, edges, orientation);
+      const b = boundsOf(unassignedIds, local, byId);
+      const ox = maxGroupRight + REGION_GAP - b.minX;
+      const oy = PAD + TITLE_PAD - b.minY;
+      for (const id of unassignedIds) {
+        const p = local.get(id)!;
+        positions.set(id, { x: p.x + ox, y: p.y + oy });
       }
-      x += layerW + H_GAP;
     }
   } else {
-    let y = PAD;
-    for (const layer of layers) {
-      const sized = layer.map(id => byId.get(id)!);
-      const layerH = Math.max(...sized.map(b => b.h));
-      const totalW = sized.reduce((s, b) => s + b.w, 0) + H_GAP * Math.max(0, sized.length - 1);
-      let x = PAD;
-      if (totalW < 320) x = PAD + (320 - totalW) / 2;
-      for (const b of sized) {
-        positions.set(b.id, { x, y });
-        x += b.w + H_GAP;
+    const ids = rawBlocks.map(b => b.id);
+    const local = layoutLayersForIds(ids, byId, edges, orientation);
+    // Preserve prior single-graph feel: nudge into PAD and optional vertical center for short columns.
+    if (orientation === 'horizontal') {
+      const cols = new Map<number, string[]>();
+      for (const id of ids) {
+        const p = local.get(id)!;
+        const key = Math.round(p.x);
+        const list = cols.get(key) || [];
+        list.push(id);
+        cols.set(key, list);
       }
-      y += layerH + V_GAP;
+      for (const [, colIds] of cols) {
+        const totalH = colIds.reduce((s, id) => s + byId.get(id)!.h, 0) + V_GAP * Math.max(0, colIds.length - 1);
+        const offset = totalH < 280 ? (280 - totalH) / 2 : 0;
+        for (const id of colIds) {
+          const p = local.get(id)!;
+          positions.set(id, { x: p.x + PAD, y: p.y + PAD + offset });
+        }
+      }
+    } else {
+      for (const id of ids) {
+        const p = local.get(id)!;
+        positions.set(id, { x: p.x + PAD, y: p.y + PAD });
+      }
     }
   }
 
@@ -456,20 +568,15 @@ export function layoutToWalkthroughGraph(
     return { id: b.id, type: b.type, x: p.x, y: p.y, w: b.w, h: b.h };
   });
 
-  // Containers: membership from original coords, then re-wrap fitted positions
-  const containers: WalkthroughContainer[] = (drawing.containers || []).map(c => {
-    const members = rawBlocks.filter(b => {
-      const cx = b.ox + b.w / 2;
-      const cy = b.oy + b.h / 2;
-      return cx >= c.x && cx <= c.x + c.w && cy >= c.y && cy <= c.y + c.h;
-    });
-    const memberIds = members.map(m => m.id);
+  // Containers: membership from authored coords, then re-wrap fitted positions (non-overlapping when grouped).
+  const containers: WalkthroughContainer[] = authoredContainers.map(c => {
+    const memberIds = rawBlocks.filter(b => membership.get(b.id) === c.id).map(b => b.id);
     if (!memberIds.length) {
       return { id: c.id, label: c.label, x: c.x, y: c.y, w: c.w, h: c.h, memberIds };
     }
     const placedMembers = blocks.filter(b => memberIds.includes(b.id));
     const minX = Math.min(...placedMembers.map(b => b.x)) - 28;
-    const minY = Math.min(...placedMembers.map(b => b.y)) - 40;
+    const minY = Math.min(...placedMembers.map(b => b.y)) - TITLE_PAD;
     const maxX = Math.max(...placedMembers.map(b => b.x + b.w)) + 28;
     const maxY = Math.max(...placedMembers.map(b => b.y + b.h)) + 24;
     return {

@@ -27,8 +27,8 @@
         "en": "Corpus size"
       },
       "value": {
-        "ar": "~5M مستند / ~2B توكن",
-        "en": "~5M documents / ~2B tokens"
+        "ar": "~5M مستند / ~7.5B توكن (≈250 توكن/chunk @ 2 chunks/صفحة × 500 توكن/صفحة)",
+        "en": "~5M documents / ~7.5B tokens (≈250 tokens/chunk @ 2 chunks/page × 500 tokens/page)"
       }
     },
     {
@@ -37,8 +37,8 @@
         "en": "Query QPS"
       },
       "value": {
-        "ar": "80 متوسط / 400 ذروة",
-        "en": "80 avg / 400 peak"
+        "ar": "80 متوسط / 400 ذروة (الكاش قبل الاسترجاع)",
+        "en": "80 avg / 400 peak (cache before retrieve)"
       }
     },
     {
@@ -151,17 +151,17 @@
           "detail": {
             "ar": {
               "why": "أخطر فشل: المساعد يلخّص مستند سري لمجموعة تانية.",
-              "how": "المجموعات من Cognito/IdP؛ كل chunk يحمل allowed_groups + tenant_id؛ الفلتر على الاستعلام مش UI بس.",
-              "tradeoffs": "RBAC بسيط vs ABAC حساس بالتسميات.",
+              "how": "المجموعات من Cognito/IdP؛ كل chunk يحمل allowed_groups + tenant_id. فضّل pre-filter / filter-aware ANN عشان المقاطع الممنوعة ماتدخلش المرشحين. Post-filter لوحده بيقلل الـ recall الفعلي (تسترجع k وبعدين ترمي أغلبهم) وممكن يسرّب بإشارات الترتيب؛ النموذج مش جدار صلاحيات.",
+              "tradeoffs": "Pre-filter آمن مع ضبط recall؛ post-filter أبسط لكنه يضيّع top-k وقد يفضي النتائج للمجموعات الضيقة.",
               "examples": "وحدة أعمال لا ترى عقود وحدة أخرى.",
-              "mistakes": "تعمل filter بعد الـ LLM أو تعتمد على «النموذج يلتزم»."
+              "mistakes": "فلترة بعد الـ LLM فقط، أو مفتاح Semantic Cache من غير ACL/tenant."
             },
             "en": {
               "why": "Worst failure: assistant summarizes a secret doc for the wrong group.",
-              "how": "Groups from Cognito/IdP; each chunk carries allowed_groups + tenant_id; filter on the query, not only UI.",
-              "tradeoffs": "Simple RBAC vs label-based ABAC.",
+              "how": "Groups from Cognito/IdP; each chunk carries allowed_groups + tenant_id. Prefer filter-aware / pre-filter ANN so unauthorized chunks never enter the candidate set. Post-filter-only shrinks effective recall (you may retrieve k then discard most) and can leak via ranking signals; never rely on the LLM as an ACL wall.",
+              "tradeoffs": "Pre-filter / filter-aware knn preserves security with tunable recall; post-filter is simpler but wastes top-k and can empty results for sparse ACLs.",
               "examples": "One BU must not see another’s contracts.",
-              "mistakes": "Filtering after the LLM or trusting “the model will comply”."
+              "mistakes": "Filtering only after the LLM, or using a semantic cache key that omits ACL/tenant scope."
             }
           }
         },
@@ -257,17 +257,17 @@
           "detail": {
             "ar": {
               "why": "جودة RAG تتحدد هنا أكتر من اختيار الـ LLM.",
-              "how": "Parse (PDF/HTML) → Chunking حسب العناوين → embedding model → اكتب dense + BM25 (Inverted Index) + metadata ACL في Vector Database/OpenSearch. Step Functions ينسّق؛ Lambda/ECS Workers.",
-              "tradeoffs": "chunks أصغر أدق vs أكبر سياق أغنى؛ parent-child للعرض.",
+              "how": "Parse → Chunking حسب العناوين (~250 توكن/chunk مع overlap خفيف عشان top-N×chunk + system يدخلوا السياق) → embed → dense + BM25 + ACL. idempotency-key لكل نسخة مستند؛ DLQ؛ back-pressure/حد معدل على embedding API. Step Functions + Lambda/ECS.",
+              "tradeoffs": "أصغر أدق وأغلى تخزيناً؛ أكبر أغنى سياق وأضوضاء. الـ overlap يساعد الحدود ويضاعف العدد.",
               "examples": "#/aws/aws-step-functions + #/aws/aws-lambda + #/aws/knowledge-bases-for-amazon-bedrock كخيار.",
-              "mistakes": "تفهرس الملف كامل كمتجه واحد."
+              "mistakes": "ملف كامل كمتجه واحد، أو embed بلا حد معدل/DLQ."
             },
             "en": {
               "why": "RAG quality is won here more than by picking the LLM.",
-              "how": "Parse (PDF/HTML) → heading-aware Chunking → embedding model → write dense + BM25 (Inverted Index) + ACL metadata into the Vector Database/OpenSearch. Step Functions orchestrates; Lambda/ECS Workers.",
-              "tradeoffs": "Smaller chunks more precise vs larger richer context; parent-child for display.",
+              "how": "Parse → heading-aware Chunking (~250 tokens/chunk with light overlap so windows fit the model context after top-N×chunk + system prompt) → embed → write dense + BM25 + ACL metadata. Use idempotency-key per doc version; DLQ poison messages; apply back-pressure / rate limits on the embedding API so a burst cannot 429-storm. Step Functions + Lambda/ECS workers.",
+              "tradeoffs": "Smaller chunks → precise retrieve, more vectors; larger → richer context, noisier prompts. Overlap helps boundaries but multiplies storage.",
               "examples": "#/aws/aws-step-functions + #/aws/aws-lambda + #/aws/knowledge-bases-for-amazon-bedrock as an option.",
-              "mistakes": "Embedding an entire file as one vector."
+              "mistakes": "Embedding whole files as one vector, or unbounded embed fan-out without a rate limit/DLQ."
             }
           }
         },
@@ -279,39 +279,39 @@
           "detail": {
             "ar": {
               "why": "سلسلة ثابتة تقلل الهلوسة وتثبّت الـ latency budget.",
-              "how": "API يعمل Query Rewrite، Hybrid Search مع ACL Filtering at Retrieval، Reranking لـ top-k، بناء prompt مفصول تعليمات/سياق، استدعاء Bedrock streaming، إرجاع Citation & Grounding.",
-              "tradeoffs": "تخطّي rerank أوفر وأسرع vs جودة أعلى.",
+              "how": "عند miss: Query Rewrite → Hybrid (BM25 + knn) مع ACL pre-filter → دمج (RRF) → Reranking لـ top-N → prompt بعزل التعليمات عن السياق → Bedrock streaming → استشهاد. الـ rerank بعد الدمج. الميزانية: rewrite+retrieve+rerank+TTFT ≤ ~1.2ث.",
+              "tradeoffs": "بدون rerank أرخص وأضعف؛ top-k أكبر = recall أعلى وتكلفة أعلى.",
               "examples": "HyDE/multi-query لما الأسئلة قصيرة.",
-              "mistakes": "تحط مستندات المستخدم في نفس رسالة system بلا عزل."
+              "mistakes": "حط السياق المسترجع فوق تعليمات النظام، أو rerank قبل فلتر ACL."
             },
             "en": {
               "why": "A fixed pipeline reduces hallucination and keeps a latency budget.",
-              "how": "API runs Query Rewrite, Hybrid Search with ACL Filtering at Retrieval, Reranking to top-k, builds instruction/context-separated prompts, calls Bedrock streaming, returns Citation & Grounding.",
-              "tradeoffs": "Skip rerank cheaper/faster vs higher quality.",
+              "how": "On cache miss: Query Rewrite → Hybrid Search (BM25 + knn) with ACL pre-filter → fuse (e.g. RRF) → Reranking to top-N → build prompt with isolated system vs retrieved context → Bedrock streaming → Citation & Grounding. Place rerank after fusion so BM25-only IDs still get scored. Budget: rewrite+retrieve+rerank+TTFT ≤ ~1.2s.",
+              "tradeoffs": "Skip rerank → cheaper/faster, weaker precision; larger top-k → better recall, more rerank/LLM cost.",
               "examples": "HyDE/multi-query for short questions.",
-              "mistakes": "Stuffing user docs into the system message without isolation."
+              "mistakes": "Putting retrieved doc text above system instructions (prompt-injection surface), or reranking before ACL filter."
             }
           }
         },
         {
           "text": {
-            "ar": "Semantic Cache أمام الـ LLM مع مفتاح tenant+ACL",
-            "en": "Semantic Cache in front of the LLM keyed by tenant+ACL"
+            "ar": "Semantic Cache قبل الاسترجاع والـ LLM؛ المفتاح = tenant + نطاق ACL + index_version",
+            "en": "Semantic Cache before retrieve+LLM; key = tenant + ACL scope + index_version"
           },
           "detail": {
             "ar": {
-              "why": "أسئلة HR تتكرر بصياغات مختلفة — كاش حرفي مش كفاية.",
-              "how": "Redis/ElastiCache: embedding للسؤال → أقرب جار فوق عتبة؛ المفتاح يشمل tenant وhash للـ groups؛ TTL أو إبطال بـ index_version.",
-              "tradeoffs": "عتبة عالية أأمن (miss أكتر) vs منخفضة أوفر (خطر stale/ACL).",
-              "examples": "#/aws/amazon-elasticache بجانب Cache-aside التقليدي للنتيجة الحرفية.",
-              "mistakes": "تشارك الكاش بين مستخدمين بصلاحيات مختلفة."
+              "why": "الأسئلة المتكررة بتحرق توكنات؛ مفتاح غلط = تسرّب ACL.",
+              "how": "عند الـ hit تتخطى rewrite→retrieve→rerank→LLM (missQps = queryQps×(1−hit)). خزّن الإجابة+المصادر بمفتاح tenant_id + hash(allowed_groups) + index_version + embedding السؤال. ممنوع مشاركة بين نطاقات ACL. TTL مربوط بـ index_version؛ إبطال عند تغيير صلاحية/حذف.",
+              "tradeoffs": "عتبة أعلى = hits أقل وأأمن؛ أقل = أوفر وأخطر لو المفتاح غلط.",
+              "examples": "#/aws/amazon-elasticache؛ cosine ≥0.98 للسياسات.",
+              "mistakes": "كاش عام من غير ACL، أو تحسب الـ hit وكأنه لسه بيضرب الفهرس."
             },
             "en": {
-              "why": "HR questions repeat with new wording — exact-key cache is not enough.",
-              "how": "Redis/ElastiCache: embed query → nearest neighbor above threshold; key includes tenant and groups hash; TTL or invalidate via index_version.",
-              "tradeoffs": "High threshold safer (more misses) vs low threshold cheaper (stale/ACL risk).",
-              "examples": "#/aws/amazon-elasticache beside classic Cache-aside for exact keys.",
-              "mistakes": "Sharing cache across users with different permissions."
+              "why": "Repeated FAQs burn tokens; a wrong cache key is an ACL leak.",
+              "how": "On hit, skip rewrite→retrieve→rerank→LLM (missQps = queryQps×(1−hit)). Store answer+citations keyed by tenant_id + hash(allowed_groups) + index_version + query embedding. Never share entries across ACL scopes. TTL tied to index_version; invalidate on doc ACL/delete.",
+              "tradeoffs": "Higher similarity threshold → fewer hits, safer; lower → cheaper, more stale/leak risk if keys are wrong.",
+              "examples": "#/aws/amazon-elasticache; cosine ≥0.98 for policies.",
+              "mistakes": "Global cache without ACL in the key, or counting cache hits as still hitting the vector DB."
             }
           }
         },
@@ -407,16 +407,16 @@
           "detail": {
             "ar": {
               "why": "ده أساس تخزين الـ Vector Database وتكلفة الـ embeddings.",
-              "how": "استخدم الآلة الحاسبة: docsTotal × avgDocPages × chunksPerPage.",
+              "how": "الحاسبة: docsTotal × avgDocPages × chunksPerPage؛ راجع corpusTokens و tokensPerChunk.",
               "tradeoffs": "overlap يزوّد العدد ~10–20%.",
-              "examples": "5M doc × 3 صفحات × 2 chunk ≈ 30M chunks.",
+              "examples": "5M × 3 × 2 = 30M chunks؛ مع 500 توكن/صفحة → 7.5B توكن ≈ 250 توكن/chunk.",
               "mistakes": "تنسى إن الجداول/الصور ممكن تولّد chunks إضافية بعد OCR."
             },
             "en": {
               "why": "This drives Vector Database size and embedding cost.",
-              "how": "Use the calculator: docsTotal × avgDocPages × chunksPerPage.",
+              "how": "Use calculator: docsTotal × avgDocPages × chunksPerPage; cross-check corpusTokens and tokensPerChunk.",
               "tradeoffs": "Overlap inflates count ~10–20%.",
-              "examples": "5M docs × 3 pages × 2 chunks ≈ 30M chunks.",
+              "examples": "5M × 3 × 2 = 30M chunks; with 500 tokens/page → 7.5B corpus tokens ≈ 250 tokens/chunk.",
               "mistakes": "Forgetting OCR tables/images creating extra chunks."
             }
           }
@@ -429,39 +429,39 @@
           "detail": {
             "ar": {
               "why": "المقابل عايز رقم تخزين مش بس «هنستخدم OpenSearch».",
-              "how": "float32: dims=1024 → 4KB/chunk تقريباً قبل الـ graph overhead؛ غالباً ×2–3 للفهرس.",
+              "how": "المتجهات الخام float32 بالـ GB العشري: chunks × dims × 4 / 1e9 (مش GiB). HNSW غالباً ×2–3؛ الحاسبة تستخدم hnswFactor (2.5). احجز كمان نص المقاطع (~corpusTokens × ~4 بايت).",
               "tradeoffs": "quantize لـ int8/binary يوفّر مساحة على حساب recall.",
-              "examples": "30M × 1024 × 4 ≈ 120GB خام.",
+              "examples": "30M × 1024 × 4 / 1e9 = 122.88 GB خام؛ ×2.5 ≈ 307 GB مفهرس.",
               "mistakes": "تحسب dims×2 بالغلط (float16) من غير ما تقول."
             },
             "en": {
               "why": "Interviewers want a storage number, not just “we’ll use OpenSearch”.",
-              "how": "float32: dims=1024 → ~4KB/chunk before graph overhead; often ×2–3 with index.",
+              "how": "Raw float32 vectors use decimal GB: chunks × dims × 4 / 1e9 (not GiB). HNSW/IVF graphs typically add ~2–3×; calculator uses hnswFactor (default 2.5). Also budget chunk text (~corpusTokens × ~4 bytes).",
               "tradeoffs": "int8/binary quantization saves space at recall cost.",
-              "examples": "30M × 1024 × 4 ≈ 120GB raw.",
+              "examples": "30M × 1024 × 4 / 1e9 = 122.88 GB raw; ×2.5 ≈ 307 GB indexed.",
               "mistakes": "Silently assuming float16 without stating it."
             }
           }
         },
         {
           "text": {
-            "ar": "Query path: LLM QPS ≈ queryQps × (1 − cacheHitRate)",
-            "en": "Query path: LLM QPS ≈ queryQps × (1 − cacheHitRate)"
+            "ar": "QPS الـ miss = queryQps × (1 − cacheHitRate)؛ نفس الرقم للاسترجاع والـ LLM",
+            "en": "Cache-miss QPS = queryQps × (1 − cacheHitRate); same for retrieve and LLM"
           },
           "detail": {
             "ar": {
-              "why": "Semantic Cache هو أكبر Lever للتكلفة والـ latency.",
-              "how": "400 peak × (1−0.35) ≈ 260 LLM calls/s في الذروة — غالباً تحتاج طوابير/حد معدل.",
+              "why": "الكاش الدلالي قبل الاسترجاع؛ الـ hit يتخطى ANN والـ rerank والتوليد.",
+              "how": "ذروة miss = 400 × 0.65 = 260/ث. حجّم الاسترجاع/LLM على missQps مش queryQps الخام.",
               "tradeoffs": "hit rate عالي يوفّر vs خطر stale.",
-              "examples": "Rate Limiting per tenant حماية من فاتورة مفاجئة.",
-              "mistakes": "تفترض cacheHitRate=90% من غير قياس."
+              "examples": "مقاييس الحاسبة missQps / llmQps.",
+              "mistakes": "تحجم الفهرس على 400 retrieve كامل وأنت مفترض 35% cache hit."
             },
             "en": {
-              "why": "Semantic Cache is the biggest cost/latency lever.",
-              "how": "400 peak × (1−0.35) ≈ 260 LLM calls/s at peak — usually needs queues/rate limits.",
+              "why": "Semantic cache sits before retrieval; a hit skips ANN, rerank, and generation.",
+              "how": "Peak miss = 400 × 0.65 = 260/s. Size embed/retrieve/LLM for missQps, not raw queryQps. Per-tenant Rate Limiting still applies on the ask path.",
               "tradeoffs": "High hit rate saves money vs stale risk.",
-              "examples": "Per-tenant Rate Limiting protects from bill shock.",
-              "mistakes": "Assuming 90% cache hit without measurement."
+              "examples": "Calculator metrics missQps / llmQps.",
+              "mistakes": "Sizing the vector DB for 400 QPS full retrieve while claiming 35% cache hits."
             }
           }
         },
@@ -473,17 +473,17 @@
           "detail": {
             "ar": {
               "why": "فهرسة بطيئة تكسر الـ SLO حتى لو الـ query سريع.",
-              "how": "احسب تحديثات/يوم ÷ نافذة؛ Workers تتوسع أفقياً؛ rebuild كامل لما embedding model يتغيّر (أسابيع مخططة).",
+              "how": "تحديث يومي: dailyDocUpdates × صفحات × chunks → ingestChunkQps (≈3.5/ث). إعادة بناء كاملة ≈ chunks÷embedChunkQps÷3600 (≈41.7 ساعة) — خطط blue/green. حد معدل الـ embed مع back-pressure؛ الفشل → DLQ مع إعادة محاولة idempotent.",
               "tradeoffs": "دفعات أكبر أرخص vs latency أعلى للظهور في البحث.",
               "examples": "SQS + auto-scale workers؛ DLQ للسمّاح.",
-              "mistakes": "مافيش خطة blue/green للفهرس أثناء إعادة البناء."
+              "mistakes": "من غير تقدير وقت إعادة البناء، أو طابور واحد بلا DLQ/back-pressure."
             },
             "en": {
               "why": "Slow indexing breaks SLO even if queries are fast.",
-              "how": "Compute updates/day ÷ window; scale workers horizontally; full rebuild when embedding model changes (planned weeks).",
+              "how": "Steady updates: dailyDocUpdates × pages × chunks/page → ingestChunkQps (defaults ≈3.5/s, easy vs embed capacity). Full embedding-model rebuild ≈ chunksTotal / embedChunkQps / 3600 hours (defaults ≈41.7h) — plan blue/green. Enforce embed API rate limits with queue back-pressure; failed batches → DLQ with idempotent retry.",
               "tradeoffs": "Larger batches cheaper vs higher time-to-searchable.",
               "examples": "SQS + autoscaled workers; DLQ for poison messages.",
-              "mistakes": "No blue/green index plan during rebuilds."
+              "mistakes": "No rebuild time estimate, or one shared queue without DLQ/back-pressure that poisons live freshness."
             }
           }
         },
@@ -663,14 +663,14 @@
           "detail": {
             "ar": {
               "why": "التوليد هو أبطأ وأغلى خطوة غالباً.",
-              "how": "Streaming يخفي الإحساس؛ طابور خلفية لغير التفاعلي؛ fallback موديل أصغر؛ Semantic Cache.",
+              "how": "Streaming للـ TTFT؛ Little ≈ llmQps × latency (ceil(260×1.5)=390). طابور عند الـ throttle؛ موديل أصغر؛ كاش بـ ACL. $/يوم في الحاسبة افتراض تخطيطي.",
               "tradeoffs": "موديل أكبر أدق وأغلى.",
               "examples": "Provisioned throughput لـ Bedrock عند الذروة.",
               "mistakes": "تصميم يفترض latency ثابت من غير budget للـ rerank+rewrite."
             },
             "en": {
               "why": "Generation is usually the slowest and costliest step.",
-              "how": "Streaming hides wait; background queue for non-interactive; smaller fallback model; Semantic Cache.",
+              "how": "Streaming for TTFT; Little’s law concurrency ≈ llmQps × latency (defaults ceil(260×1.5)=390 in-flight). Queue/shed on throttle; fallback smaller model; lean on ACL-scoped semantic cache. ASSUMED $/day in calculator — not live AWS list prices.",
               "tradeoffs": "Bigger model more accurate and more expensive.",
               "examples": "Bedrock provisioned throughput at peak.",
               "mistakes": "Designs that assume fixed latency with no budget for rewrite+rerank."
@@ -685,14 +685,14 @@
           "detail": {
             "ar": {
               "why": "pre-filter غلط يفرّغ النتائج؛ post-filter يضيّع recall.",
-              "how": "استخدم filter-aware knn؛ ضيّق المستأجر أولاً؛ راقب recall@k حسب المجموعة.",
+              "how": "filter-aware knn؛ ضيّق بالمستأجر أولاً؛ راقب recall@k للمجموعات الضيقة. Post-filter مع k صغير يخدع في bench ويفشل إنتاجاً. حجّم على missQps × top-k.",
               "tradeoffs": "دقة أعلى أبطأ.",
               "examples": "اختبر مجموعات صغيرة الصلاحيات (worst case).",
               "mistakes": "تقيس latency من غير فلاتر وتتفاجأ في الإنتاج."
             },
             "en": {
               "why": "Bad pre-filters empty results; post-filters destroy recall.",
-              "how": "Use filter-aware knn; narrow by tenant first; watch recall@k per group.",
+              "how": "Filter-aware knn; narrow by tenant first; watch recall@k under sparse ACLs. Post-filter-only with small k looks fast in benches then fails in prod. Size retrieve for missQps × top-k fan-out.",
               "tradeoffs": "Higher accuracy is slower.",
               "examples": "Test sparse-permission groups (worst case).",
               "mistakes": "Benchmarking latency without filters then shocking prod."
@@ -707,14 +707,14 @@
           "detail": {
             "ar": {
               "why": "دفعة كبيرة بعد ترحيل ويكسر freshness.",
-              "how": "اشفع الـ backlog؛ أولوية للمستندات الجديدة؛ scale workers؛ راقب عمر الرسالة في SQS.",
+              "how": "فصل طابور التحديث الحي عن إعادة البناء؛ back-pressure عند 429؛ DLQ؛ أولوية للمستندات الجديدة لـ SLO الـ 15 د.",
               "tradeoffs": "GPU أسرع وأغلى.",
               "examples": "فصل طابور إعادة البناء عن طابور التحديثات الحية.",
               "mistakes": "طابور واحد بلا DLQ فيسمّم الـ pipeline."
             },
             "en": {
               "why": "A big migration burst breaks freshness.",
-              "how": "Drain backlog; prioritize new docs; scale workers; watch SQS age.",
+              "how": "Separate live-update vs rebuild queues; back-pressure when embed API 429s; DLQ for poison; prioritize new docs for the 15‑min freshness SLO.",
               "tradeoffs": "GPU faster and costlier.",
               "examples": "Separate rebuild queue from live updates.",
               "mistakes": "One queue with no DLQ poisoning the pipeline."
@@ -875,14 +875,14 @@
           "detail": {
             "ar": {
               "why": "ما يدخلش للـ prompt إلا المسموح — النموذج مش جدار صلاحيات.",
-              "how": "فلتر في OpenSearch؛ اختبر مستخدمين متعددي المجموعات؛ ممنوع post-filter بس.",
+              "how": "filter-aware knn / pre-filter في OpenSearch؛ قيس recall@k لكل مجموعة (المجموعات الضيقة أسوأ حالة). لو post-filter لازم، زيد k مع تكلفة أعلى. اختبر: مستند سري recall=0 لغير المصرّح.",
               "tradeoffs": "صرامة تزيد miss rate.",
               "examples": "محاكاة اختراق: مستند سري لازم recall=0.",
               "mistakes": "تعتمد على «لا تذكر المستندات السرية» في الـ prompt."
             },
             "en": {
               "why": "Only allowed text may enter the prompt — the model is not an ACL wall.",
-              "how": "Filter in OpenSearch; test multi-group users; never rely on post-filter alone.",
+              "how": "Filter-aware knn / pre-filter in OpenSearch; measure recall@k per ACL group (sparse groups are the worst case). If you must post-filter, over-fetch (k_eff >> k) knowing latency/cost rise. Red-team: secret doc recall must be 0 for unauthorized users.",
               "tradeoffs": "Strictness raises miss rate.",
               "examples": "Red-team: secret doc must have recall=0.",
               "mistakes": "Relying on “do not mention secret docs” in the prompt."
@@ -981,17 +981,17 @@
           "detail": {
             "ar": {
               "why": "إجابة كاش على سياسة متغيّرة = حادث.",
-              "how": "خزّن index_version مع القيمة؛ أي نشر فهرس جديد يكسر المفاتيح؛ ACL في المفتاح.",
+              "how": "المفتاح: tenant + hash(ACL) + index_version + embedding. نشر فهرس أو تغيير صلاحية/حذف يكسر المفاتيح. الـ hit لا يلمس retrieve/LLM.",
               "tradeoffs": "إبطال واسع يفرّغ الكاش.",
               "examples": "نسخة per-tenant.",
-              "mistakes": "TTL ثابت 24س من غير ربط بالفهرس."
+              "mistakes": "TTL فقط من غير ACL/index_version."
             },
             "en": {
               "why": "Cached answers on a changed policy are incidents.",
-              "how": "Store index_version with the value; new index deploy busts keys; ACL in the key.",
+              "how": "Key includes tenant + ACL scope hash + index_version + query embedding. New index deploy or doc ACL/delete busts keys. On hit, do not touch retrieve/LLM. Separate from exact Cache-aside for hot chunk bodies.",
               "tradeoffs": "Broad invalidation empties the cache.",
               "examples": "Per-tenant versioning.",
-              "mistakes": "Fixed 24h TTL with no index linkage."
+              "mistakes": "TTL-only without ACL/index_version in the key."
             }
           }
         },
@@ -1087,17 +1087,17 @@
           "detail": {
             "ar": {
               "why": "الحذف لازم يختفي من الإجابات بسرعة.",
-              "how": "نسخة للمستند؛ tombstone يزيل chunks؛ بحث يتجاهل المحذوف؛ إصلاح خلفي.",
+              "how": "نسخة+hash؛ upsert idempotent بـ (docId, version). الحذف وسحب الصلاحية → tombstones تخفي المقاطع ضمن SLO. البحث يتجاهل المحذوف/الممنوع. إصلاح خلفي يطابق S3 بالفهرس.",
               "tradeoffs": "إصلاح فوري أثقل.",
               "examples": "S3 delete event → queue.",
-              "mistakes": "soft delete من غير إزالة المتجهات."
+              "mistakes": "soft-delete يسيب المتجهات قابلة للبحث، أو تغيير ACL من غير تحديث metadata المقاطع."
             },
             "en": {
               "why": "Deletes must disappear from answers quickly.",
-              "how": "Doc versioning; tombstones remove chunks; search ignores deleted; background repair.",
+              "how": "Doc version + content hash; idempotent upsert by (docId, version). Deletes and ACL revokes write tombstones that remove/hide chunks within the freshness SLO (≤5 min target for revoke). Search filters deleted/unauthorized. Background repair reconciles S3 vs index.",
               "tradeoffs": "Immediate repair is heavier.",
               "examples": "S3 delete event → queue.",
-              "mistakes": "Soft delete without removing vectors."
+              "mistakes": "Soft-delete leaving vectors searchable, or ACL change without reindexing chunk metadata."
             }
           }
         },
@@ -1131,14 +1131,14 @@
           "detail": {
             "ar": {
               "why": "المستندات قناة هجوم.",
-              "how": "قنوات منفصلة للتعليمات؛ امسح جمل «ignore instructions»؛ Guardrails؛ ممنوع function calls من retrieved.",
+              "how": "المستندات المسترجعة غير موثوقة: قناة تعليمات منفصلة؛ تنقية؛ Guardrails؛ ممنوع أدوات تُستدعى من السياق المسترجع؛ فحص الرفع. اختبر صفحات ويكي مسمومة في CI.",
               "tradeoffs": "تنقية قاسية vs مستندات كود.",
               "examples": "اختبر ملفات مرفوعة من الخارج.",
               "mistakes": "تثق في أي PDF داخلي بدون فحص."
             },
             "en": {
               "why": "Documents are an attack channel.",
-              "how": "Separate instruction channels; strip “ignore instructions”; Guardrails; no function calls from retrieved text.",
+              "how": "Treat retrieved docs as untrusted: separate instruction channel from context; sanitize; Bedrock Guardrails; disable tool/function calls grounded only in retrieved text; upload scanning. Red-team poisoned wiki pages in CI.",
               "tradeoffs": "Harsh sanitization vs code docs.",
               "examples": "Test externally uploaded files.",
               "mistakes": "Trusting any internal PDF unchecked."
@@ -1427,14 +1427,14 @@
           "detail": {
             "ar": {
               "why": "Fallback أحسن من outage كامل.",
-              "how": "Mode degraded معلن؛ Semantic Cache read-only؛ أو BM25 على نسخة صغيرة.",
+              "how": "أعلن الوضع المتدهور: كاش دلالي read-only بـ ACL و/أو BM25 على جزء دافئ؛ أوقف كتابات تباعد الفهارس؛ feature flag. ارفض بأمان بدل الهلوسة.",
               "tradeoffs": "جودة أقل مقبولة لفترة.",
               "examples": "Feature flag للوضع.",
               "mistakes": "500 صامت للمستخدم."
             },
             "en": {
               "why": "Degraded mode beats total outage.",
-              "how": "Announce degraded mode; Semantic Cache read-only; or BM25 on a warm subset.",
+              "how": "Announce degraded mode: serve ACL-scoped semantic cache read-only and/or BM25-only on a warm subset; disable writes that would diverge indexes; feature-flag the mode. Prefer honest refuse over hallucinated answers.",
               "tradeoffs": "Lower quality acceptable briefly.",
               "examples": "Feature flag the mode.",
               "mistakes": "Silent 500s to users."
@@ -1522,8 +1522,8 @@
           "okMax": 20
         },
         "rangeHint": {
-          "ar": "سياسات قصيرة غالباً 1–5؛ التصميمات أطول",
-          "en": "Policies often 1–5; designs run longer"
+          "ar": "سياسات قصيرة غالباً 1–5",
+          "en": "Policies often 1–5 pages"
         }
       },
       {
@@ -1542,11 +1542,34 @@
           "goodMin": 1,
           "goodMax": 4,
           "okMin": 1,
-          "okMax": 8
+          "okMax": 6
         },
         "rangeHint": {
-          "ar": "مع overlap خفيف",
-          "en": "With light overlap"
+          "ar": "مع overlap ~10–15% → غالباً 1–3",
+          "en": "With ~10–15% overlap → usually 1–3"
+        }
+      },
+      {
+        "id": "avgTokensPerPage",
+        "label": {
+          "ar": "متوسط توكنات/صفحة",
+          "en": "Avg tokens/page"
+        },
+        "unit": {
+          "ar": "token",
+          "en": "tokens"
+        },
+        "default": 500,
+        "role": "assumption",
+        "range": {
+          "goodMin": 300,
+          "goodMax": 700,
+          "okMin": 150,
+          "okMax": 1200
+        },
+        "rangeHint": {
+          "ar": "سياسات/ويكي غالباً 300–700",
+          "en": "Policy/wiki pages often 300–700"
         }
       },
       {
@@ -1565,11 +1588,57 @@
           "goodMin": 384,
           "goodMax": 1024,
           "okMin": 256,
-          "okMax": 4096
+          "okMax": 1536
         },
         "rangeHint": {
-          "ar": "768–1024 شائع",
-          "en": "768–1024 common"
+          "ar": "768–1024 شائع لـ RAG",
+          "en": "768–1024 common for RAG"
+        }
+      },
+      {
+        "id": "hnswFactor",
+        "label": {
+          "ar": "عامل فهرس HNSW (×)",
+          "en": "HNSW index factor (×)"
+        },
+        "unit": {
+          "ar": "×",
+          "en": "×"
+        },
+        "default": 2.5,
+        "role": "assumption",
+        "range": {
+          "goodMin": 2,
+          "goodMax": 3,
+          "okMin": 1.5,
+          "okMax": 4
+        },
+        "rangeHint": {
+          "ar": "تقريب 2–3× على المتجهات الخام",
+          "en": "Roughly 2–3× over raw vectors"
+        }
+      },
+      {
+        "id": "bytesPerToken",
+        "label": {
+          "ar": "بايت تقريبي/توكن (نص)",
+          "en": "Approx bytes/token (text)"
+        },
+        "unit": {
+          "ar": "B",
+          "en": "B"
+        },
+        "default": 4,
+        "role": "assumption",
+        "range": {
+          "goodMin": 3,
+          "goodMax": 5,
+          "okMin": 2,
+          "okMax": 8
+        },
+        "rangeHint": {
+          "ar": "تقدير UTF-8 للنص المفهرس",
+          "en": "UTF-8 estimate for indexed text"
         }
       },
       {
@@ -1583,6 +1652,19 @@
           "en": "req/s"
         },
         "default": 400,
+        "role": "input"
+      },
+      {
+        "id": "queryQpsAvg",
+        "label": {
+          "ar": "Query QPS (متوسط)",
+          "en": "Avg query QPS"
+        },
+        "unit": {
+          "ar": "طلب/ث",
+          "en": "req/s"
+        },
+        "default": 80,
         "role": "input"
       },
       {
@@ -1601,11 +1683,103 @@
           "goodMin": 0.2,
           "goodMax": 0.5,
           "okMin": 0.05,
-          "okMax": 0.8
+          "okMax": 0.7
         },
         "rangeHint": {
-          "ar": "FAQ داخلي غالباً 20–50%",
-          "en": "Internal FAQ often 20–50%"
+          "ar": "FAQ داخلي 20–50%؛ الكاش قبل الاسترجاع والـ LLM",
+          "en": "Internal FAQ 20–50%; cache sits before retrieve+LLM"
+        }
+      },
+      {
+        "id": "retrieveTopK",
+        "label": {
+          "ar": "مرشحو الاسترجاع (top-k)",
+          "en": "Retrieve top-k"
+        },
+        "unit": {
+          "ar": "chunk",
+          "en": "chunks"
+        },
+        "default": 50,
+        "role": "assumption",
+        "range": {
+          "goodMin": 20,
+          "goodMax": 80,
+          "okMin": 10,
+          "okMax": 200
+        },
+        "rangeHint": {
+          "ar": "قبل الـ rerank",
+          "en": "Before rerank"
+        }
+      },
+      {
+        "id": "rerankTopN",
+        "label": {
+          "ar": "مقاطع بعد Rerank",
+          "en": "Chunks after rerank"
+        },
+        "unit": {
+          "ar": "chunk",
+          "en": "chunks"
+        },
+        "default": 5,
+        "role": "assumption",
+        "range": {
+          "goodMin": 3,
+          "goodMax": 8,
+          "okMin": 2,
+          "okMax": 20
+        },
+        "rangeHint": {
+          "ar": "ما يدخل سياق الـ LLM",
+          "en": "What enters the LLM context"
+        }
+      },
+      {
+        "id": "systemPromptTokens",
+        "label": {
+          "ar": "توكنات system prompt",
+          "en": "System prompt tokens"
+        },
+        "unit": {
+          "ar": "token",
+          "en": "tokens"
+        },
+        "default": 800,
+        "role": "assumption",
+        "range": {
+          "goodMin": 400,
+          "goodMax": 1200,
+          "okMin": 200,
+          "okMax": 3000
+        },
+        "rangeHint": {
+          "ar": "تعليمات + قيود استشهاد",
+          "en": "Instructions + citation rules"
+        }
+      },
+      {
+        "id": "questionTokens",
+        "label": {
+          "ar": "توكنات السؤال",
+          "en": "Question tokens"
+        },
+        "unit": {
+          "ar": "token",
+          "en": "tokens"
+        },
+        "default": 40,
+        "role": "assumption",
+        "range": {
+          "goodMin": 15,
+          "goodMax": 80,
+          "okMin": 5,
+          "okMax": 300
+        },
+        "rangeHint": {
+          "ar": "سؤال موظف متوسط",
+          "en": "Typical employee question"
         }
       },
       {
@@ -1627,8 +1801,31 @@
           "okMax": 2000
         },
         "rangeHint": {
-          "ar": "إجابة مختصرة مع مصادر",
-          "en": "Short answer with sources"
+          "ar": "إجابة + استشهادات",
+          "en": "Answer + citations"
+        }
+      },
+      {
+        "id": "llmLatencySec",
+        "label": {
+          "ar": "Latency توليد p95 (ث)",
+          "en": "LLM p95 latency (s)"
+        },
+        "unit": {
+          "ar": "ث",
+          "en": "s"
+        },
+        "default": 1.5,
+        "role": "assumption",
+        "range": {
+          "goodMin": 0.8,
+          "goodMax": 2.5,
+          "okMin": 0.4,
+          "okMax": 5
+        },
+        "rangeHint": {
+          "ar": "لنظرية Little: concurrency ≈ QPS×latency",
+          "en": "Little’s law: concurrency ≈ QPS×latency"
         }
       },
       {
@@ -1645,13 +1842,266 @@
         "role": "assumption",
         "range": {
           "goodMin": 20,
-          "goodMax": 100,
+          "goodMax": 80,
           "okMin": 10,
-          "okMax": 200
+          "okMax": 150
         },
         "rangeHint": {
           "ar": "بعد I/O لـ OpenSearch/Bedrock",
           "en": "After OpenSearch/Bedrock I/O"
+        }
+      },
+      {
+        "id": "apiHeadroom",
+        "label": {
+          "ar": "هامش API (×)",
+          "en": "API headroom (×)"
+        },
+        "unit": {
+          "ar": "×",
+          "en": "×"
+        },
+        "default": 1.5,
+        "role": "assumption",
+        "range": {
+          "goodMin": 1.2,
+          "goodMax": 2,
+          "okMin": 1,
+          "okMax": 3
+        },
+        "rangeHint": {
+          "ar": "ذروة + نشر/فشل عقدة",
+          "en": "Peak + deploy/node failure"
+        }
+      },
+      {
+        "id": "dailyDocUpdates",
+        "label": {
+          "ar": "تحديثات مستندات/يوم",
+          "en": "Doc updates/day"
+        },
+        "unit": {
+          "ar": "doc",
+          "en": "docs"
+        },
+        "default": 50000,
+        "role": "assumption",
+        "range": {
+          "goodMin": 10000,
+          "goodMax": 200000,
+          "okMin": 1000,
+          "okMax": 1000000
+        },
+        "rangeHint": {
+          "ar": "~1% من الكوربوس/يوم كتقدير",
+          "en": "~1%/day of corpus as a planning estimate"
+        }
+      },
+      {
+        "id": "embedChunkQps",
+        "label": {
+          "ar": "قدرة embedding (chunk/ث)",
+          "en": "Embedding capacity (chunk/s)"
+        },
+        "unit": {
+          "ar": "chunk/ث",
+          "en": "chunk/s"
+        },
+        "default": 200,
+        "role": "assumption",
+        "range": {
+          "goodMin": 50,
+          "goodMax": 500,
+          "okMin": 20,
+          "okMax": 2000
+        },
+        "rangeHint": {
+          "ar": "مجموع Workers مع حد معدّل الـ API",
+          "en": "All workers under embed API rate limits"
+        }
+      },
+      {
+        "id": "priceEmbedPer1M",
+        "label": {
+          "ar": "سعر embedding مفترض $/1M توكن",
+          "en": "ASSUMED embed $/1M tokens"
+        },
+        "unit": {
+          "ar": "USD",
+          "en": "USD"
+        },
+        "default": 0.02,
+        "role": "assumption",
+        "range": {
+          "goodMin": 0.01,
+          "goodMax": 0.1,
+          "okMin": 0.001,
+          "okMax": 1
+        },
+        "rangeHint": {
+          "ar": "افتراض تخطيطي — مش سعر AWS حي",
+          "en": "Planning assumption — not live AWS pricing"
+        }
+      },
+      {
+        "id": "priceLlmInPer1M",
+        "label": {
+          "ar": "سعر LLM إدخال مفترض $/1M",
+          "en": "ASSUMED LLM input $/1M"
+        },
+        "unit": {
+          "ar": "USD",
+          "en": "USD"
+        },
+        "default": 3,
+        "role": "assumption",
+        "range": {
+          "goodMin": 0.5,
+          "goodMax": 10,
+          "okMin": 0.1,
+          "okMax": 30
+        },
+        "rangeHint": {
+          "ar": "افتراض تخطيطي — راجع تسعير Bedrock",
+          "en": "Planning assumption — check Bedrock pricing docs"
+        }
+      },
+      {
+        "id": "priceLlmOutPer1M",
+        "label": {
+          "ar": "سعر LLM إخراج مفترض $/1M",
+          "en": "ASSUMED LLM output $/1M"
+        },
+        "unit": {
+          "ar": "USD",
+          "en": "USD"
+        },
+        "default": 15,
+        "role": "assumption",
+        "range": {
+          "goodMin": 2,
+          "goodMax": 30,
+          "okMin": 0.5,
+          "okMax": 80
+        },
+        "rangeHint": {
+          "ar": "افتراض تخطيطي — راجع تسعير Bedrock",
+          "en": "Planning assumption — check Bedrock pricing docs"
+        }
+      },
+      {
+        "id": "daysPerMonth",
+        "label": {
+          "ar": "أيام/شهر",
+          "en": "Days/month"
+        },
+        "unit": {
+          "ar": "يوم",
+          "en": "days"
+        },
+        "default": 30,
+        "role": "assumption",
+        "range": {
+          "goodMin": 28,
+          "goodMax": 31,
+          "okMin": 28,
+          "okMax": 31
+        },
+        "rangeHint": {
+          "ar": "30 للتخطيط",
+          "en": "30 for planning"
+        }
+      },
+      {
+        "id": "latRewriteMs",
+        "label": {
+          "ar": "ميزانية rewrite p95 (ms)",
+          "en": "Rewrite p95 budget (ms)"
+        },
+        "unit": {
+          "ar": "ms",
+          "en": "ms"
+        },
+        "default": 150,
+        "role": "assumption",
+        "range": {
+          "goodMin": 50,
+          "goodMax": 250,
+          "okMin": 20,
+          "okMax": 500
+        },
+        "rangeHint": {
+          "ar": "جزء من ميزانية TTFT 1.2ث",
+          "en": "Part of the 1.2s TTFT budget"
+        }
+      },
+      {
+        "id": "latRetrieveMs",
+        "label": {
+          "ar": "ميزانية retrieve p95 (ms)",
+          "en": "Retrieve p95 budget (ms)"
+        },
+        "unit": {
+          "ar": "ms",
+          "en": "ms"
+        },
+        "default": 250,
+        "role": "assumption",
+        "range": {
+          "goodMin": 100,
+          "goodMax": 400,
+          "okMin": 50,
+          "okMax": 800
+        },
+        "rangeHint": {
+          "ar": "Hybrid+ACL retrieve ضمن ميزانية TTFT",
+          "en": "Hybrid+ACL retrieve within TTFT budget"
+        }
+      },
+      {
+        "id": "latRerankMs",
+        "label": {
+          "ar": "ميزانية rerank p95 (ms)",
+          "en": "Rerank p95 budget (ms)"
+        },
+        "unit": {
+          "ar": "ms",
+          "en": "ms"
+        },
+        "default": 200,
+        "role": "assumption",
+        "range": {
+          "goodMin": 80,
+          "goodMax": 350,
+          "okMin": 40,
+          "okMax": 800
+        },
+        "rangeHint": {
+          "ar": "Cross-encoder/LLM rerank ضمن الميزانية",
+          "en": "Cross-encoder/LLM rerank within budget"
+        }
+      },
+      {
+        "id": "latTtftMs",
+        "label": {
+          "ar": "ميزانية LLM TTFT p95 (ms)",
+          "en": "LLM TTFT p95 budget (ms)"
+        },
+        "unit": {
+          "ar": "ms",
+          "en": "ms"
+        },
+        "default": 600,
+        "role": "assumption",
+        "range": {
+          "goodMin": 300,
+          "goodMax": 900,
+          "okMin": 150,
+          "okMax": 2000
+        },
+        "rangeHint": {
+          "ar": "مجموع المراحل ≤ 1200ms لـ TTFT SLO",
+          "en": "Stage sum ≤ 1200ms for TTFT SLO"
         }
       }
     ],
@@ -1688,17 +2138,73 @@
         "practice": true
       },
       {
-        "id": "vectorGb",
+        "id": "corpusTokens",
         "label": {
-          "ar": "تخزين متجهات خام (GB)",
-          "en": "Raw vector storage (GB)"
+          "ar": "توكنات الكوربوس",
+          "en": "Corpus tokens"
+        },
+        "unit": {
+          "ar": "token",
+          "en": "tokens"
+        },
+        "format": "count",
+        "expr": "docsTotal * avgDocPages * avgTokensPerPage",
+        "display": [
+          {
+            "var": "docsTotal"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "avgDocPages"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "avgTokensPerPage"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "tokensPerChunk",
+        "label": {
+          "ar": "توكنات/chunk",
+          "en": "Tokens/chunk"
+        },
+        "unit": {
+          "ar": "token",
+          "en": "tokens"
+        },
+        "format": "count",
+        "expr": "avgTokensPerPage / chunksPerPage",
+        "display": [
+          {
+            "var": "avgTokensPerPage"
+          },
+          {
+            "text": " ÷ "
+          },
+          {
+            "var": "chunksPerPage"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "vectorGbRaw",
+        "label": {
+          "ar": "متجهات خام (GB عشري)",
+          "en": "Raw vectors (decimal GB)"
         },
         "unit": {
           "ar": "GB",
           "en": "GB"
         },
         "format": "storage",
-        "expr": "chunksTotal * embedDims * 4 / 1e9",
+        "expr": "chunksTotal * embedDims * 4 / 1000000000",
         "display": [
           {
             "ref": "chunksTotal"
@@ -1710,16 +2216,69 @@
             "var": "embedDims"
           },
           {
-            "text": " × 4 ÷ 1e9"
+            "text": " × 4 ÷ 1e9 (decimal GB)"
           }
         ],
         "practice": true
       },
       {
-        "id": "llmQps",
+        "id": "vectorGbIndexed",
         "label": {
-          "ar": "LLM QPS بعد الكاش",
-          "en": "LLM QPS after cache"
+          "ar": "متجهات+HNSW (GB)",
+          "en": "Vectors+HNSW (GB)"
+        },
+        "unit": {
+          "ar": "GB",
+          "en": "GB"
+        },
+        "format": "storage",
+        "expr": "vectorGbRaw * hnswFactor",
+        "display": [
+          {
+            "ref": "vectorGbRaw"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "hnswFactor"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "textStorageGb",
+        "label": {
+          "ar": "تخزين نص المقاطع (GB)",
+          "en": "Chunk text storage (GB)"
+        },
+        "unit": {
+          "ar": "GB",
+          "en": "GB"
+        },
+        "format": "storage",
+        "expr": "corpusTokens * bytesPerToken / 1000000000",
+        "display": [
+          {
+            "ref": "corpusTokens"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "bytesPerToken"
+          },
+          {
+            "text": " ÷ 1e9"
+          }
+        ],
+        "practice": false
+      },
+      {
+        "id": "missQps",
+        "label": {
+          "ar": "QPS بعد miss الكاش (retrieve+LLM)",
+          "en": "Cache-miss QPS (retrieve+LLM)"
         },
         "unit": {
           "ar": "طلب/ث",
@@ -1744,10 +2303,116 @@
         "practice": true
       },
       {
+        "id": "llmQps",
+        "label": {
+          "ar": "LLM QPS (ذروة، بعد الكاش)",
+          "en": "LLM QPS (peak, after cache)"
+        },
+        "unit": {
+          "ar": "طلب/ث",
+          "en": "req/s"
+        },
+        "format": "qps",
+        "expr": "missQps",
+        "display": [
+          {
+            "ref": "missQps"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "retrieveFanoutPerSec",
+        "label": {
+          "ar": "مرشحو retrieve/ث",
+          "en": "Retrieve candidates/sec"
+        },
+        "unit": {
+          "ar": "chunk/ث",
+          "en": "chunk/s"
+        },
+        "format": "qps",
+        "expr": "missQps * retrieveTopK",
+        "display": [
+          {
+            "ref": "missQps"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "retrieveTopK"
+          }
+        ],
+        "practice": false
+      },
+      {
+        "id": "inputTokensPerQuery",
+        "label": {
+          "ar": "توكنات إدخال/سؤال (miss)",
+          "en": "Input tokens/query (miss)"
+        },
+        "unit": {
+          "ar": "token",
+          "en": "tokens"
+        },
+        "format": "count",
+        "expr": "systemPromptTokens + questionTokens + rerankTopN * tokensPerChunk",
+        "display": [
+          {
+            "var": "systemPromptTokens"
+          },
+          {
+            "text": " + "
+          },
+          {
+            "var": "questionTokens"
+          },
+          {
+            "text": " + "
+          },
+          {
+            "var": "rerankTopN"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "ref": "tokensPerChunk"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "inTokensPerSec",
+        "label": {
+          "ar": "توكنات إدخال LLM/ث (ذروة)",
+          "en": "LLM input tokens/sec (peak)"
+        },
+        "unit": {
+          "ar": "token/s",
+          "en": "token/s"
+        },
+        "format": "qps",
+        "expr": "llmQps * inputTokensPerQuery",
+        "display": [
+          {
+            "ref": "llmQps"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "ref": "inputTokensPerQuery"
+          }
+        ],
+        "practice": false
+      },
+      {
         "id": "outTokensPerSec",
         "label": {
-          "ar": "توكنات توليد/ث",
-          "en": "Output tokens/sec"
+          "ar": "توكنات إخراج LLM/ث (ذروة)",
+          "en": "LLM output tokens/sec (peak)"
         },
         "unit": {
           "ar": "token/s",
@@ -1769,10 +2434,41 @@
         "practice": false
       },
       {
+        "id": "llmConcurrency",
+        "label": {
+          "ar": "توازي LLM (Little)",
+          "en": "LLM concurrency (Little)"
+        },
+        "unit": {
+          "ar": "طلب",
+          "en": "reqs"
+        },
+        "format": "count",
+        "expr": "ceil(llmQps * llmLatencySec)",
+        "display": [
+          {
+            "text": "ceil("
+          },
+          {
+            "ref": "llmQps"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "llmLatencySec"
+          },
+          {
+            "text": ")"
+          }
+        ],
+        "practice": true
+      },
+      {
         "id": "apiServers",
         "label": {
-          "ar": "عدد API instances",
-          "en": "API instances"
+          "ar": "API instances (حد أدنى)",
+          "en": "API instances (floor)"
         },
         "unit": {
           "ar": "instance",
@@ -1798,28 +2494,363 @@
           }
         ],
         "practice": true
+      },
+      {
+        "id": "apiServersHeadroom",
+        "label": {
+          "ar": "API instances مع هامش",
+          "en": "API instances with headroom"
+        },
+        "unit": {
+          "ar": "instance",
+          "en": "instances"
+        },
+        "format": "count",
+        "expr": "ceil(queryQps * apiHeadroom / qpsPerApi)",
+        "display": [
+          {
+            "text": "ceil("
+          },
+          {
+            "var": "queryQps"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "apiHeadroom"
+          },
+          {
+            "text": " ÷ "
+          },
+          {
+            "var": "qpsPerApi"
+          },
+          {
+            "text": ")"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "ingestChunksDay",
+        "label": {
+          "ar": "chunks محدّثة/يوم",
+          "en": "Updated chunks/day"
+        },
+        "unit": {
+          "ar": "chunk",
+          "en": "chunks"
+        },
+        "format": "count",
+        "expr": "dailyDocUpdates * avgDocPages * chunksPerPage",
+        "display": [
+          {
+            "var": "dailyDocUpdates"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "avgDocPages"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "chunksPerPage"
+          }
+        ],
+        "practice": false
+      },
+      {
+        "id": "ingestChunkQps",
+        "label": {
+          "ar": "Ingest chunk QPS",
+          "en": "Ingest chunk QPS"
+        },
+        "unit": {
+          "ar": "chunk/ث",
+          "en": "chunk/s"
+        },
+        "format": "qps",
+        "expr": "ingestChunksDay / 86400",
+        "display": [
+          {
+            "ref": "ingestChunksDay"
+          },
+          {
+            "text": " ÷ 86400"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "fullReindexHours",
+        "label": {
+          "ar": "ساعات إعادة فهرسة كاملة",
+          "en": "Full reindex hours"
+        },
+        "unit": {
+          "ar": "ساعة",
+          "en": "hours"
+        },
+        "format": "count",
+        "expr": "chunksTotal / embedChunkQps / 3600",
+        "display": [
+          {
+            "ref": "chunksTotal"
+          },
+          {
+            "text": " ÷ "
+          },
+          {
+            "var": "embedChunkQps"
+          },
+          {
+            "text": " ÷ 3600"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "embedCostRebuildUsd",
+        "label": {
+          "ar": "تكلفة embed إعادة بناء ($ مفترض)",
+          "en": "ASSUMED embed rebuild cost ($)"
+        },
+        "unit": {
+          "ar": "USD",
+          "en": "USD"
+        },
+        "format": "count",
+        "expr": "corpusTokens / 1000000 * priceEmbedPer1M",
+        "display": [
+          {
+            "ref": "corpusTokens"
+          },
+          {
+            "text": " ÷ 1e6 × "
+          },
+          {
+            "var": "priceEmbedPer1M"
+          }
+        ],
+        "practice": false
+      },
+      {
+        "id": "avgMissQps",
+        "label": {
+          "ar": "متوسط miss QPS",
+          "en": "Avg miss QPS"
+        },
+        "unit": {
+          "ar": "طلب/ث",
+          "en": "req/s"
+        },
+        "format": "qps",
+        "expr": "queryQpsAvg * (1 - cacheHitRate)",
+        "display": [
+          {
+            "var": "queryQpsAvg"
+          },
+          {
+            "text": " × (1 − "
+          },
+          {
+            "var": "cacheHitRate"
+          },
+          {
+            "text": ")"
+          }
+        ],
+        "practice": false
+      },
+      {
+        "id": "dailyInTokens",
+        "label": {
+          "ar": "توكنات إدخال/يوم (متوسط)",
+          "en": "Input tokens/day (avg)"
+        },
+        "unit": {
+          "ar": "token",
+          "en": "tokens"
+        },
+        "format": "count",
+        "expr": "avgMissQps * 86400 * inputTokensPerQuery",
+        "display": [
+          {
+            "ref": "avgMissQps"
+          },
+          {
+            "text": " × 86400 × "
+          },
+          {
+            "ref": "inputTokensPerQuery"
+          }
+        ],
+        "practice": false
+      },
+      {
+        "id": "dailyOutTokens",
+        "label": {
+          "ar": "توكنات إخراج/يوم (متوسط)",
+          "en": "Output tokens/day (avg)"
+        },
+        "unit": {
+          "ar": "token",
+          "en": "tokens"
+        },
+        "format": "count",
+        "expr": "avgMissQps * 86400 * tokensPerAnswer",
+        "display": [
+          {
+            "ref": "avgMissQps"
+          },
+          {
+            "text": " × 86400 × "
+          },
+          {
+            "var": "tokensPerAnswer"
+          }
+        ],
+        "practice": false
+      },
+      {
+        "id": "dailyLlmCostUsd",
+        "label": {
+          "ar": "تكلفة LLM/يوم ($ مفترض)",
+          "en": "ASSUMED LLM $/day"
+        },
+        "unit": {
+          "ar": "USD",
+          "en": "USD"
+        },
+        "format": "count",
+        "expr": "dailyInTokens / 1000000 * priceLlmInPer1M + dailyOutTokens / 1000000 * priceLlmOutPer1M",
+        "display": [
+          {
+            "ref": "dailyInTokens"
+          },
+          {
+            "text": "÷1e6×in + "
+          },
+          {
+            "ref": "dailyOutTokens"
+          },
+          {
+            "text": "÷1e6×out"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "monthlyLlmCostUsd",
+        "label": {
+          "ar": "تكلفة LLM/شهر ($ مفترض)",
+          "en": "ASSUMED LLM $/month"
+        },
+        "unit": {
+          "ar": "USD",
+          "en": "USD"
+        },
+        "format": "count",
+        "expr": "dailyLlmCostUsd * daysPerMonth",
+        "display": [
+          {
+            "ref": "dailyLlmCostUsd"
+          },
+          {
+            "text": " × "
+          },
+          {
+            "var": "daysPerMonth"
+          }
+        ],
+        "practice": true
+      },
+      {
+        "id": "ttftBudgetMs",
+        "label": {
+          "ar": "مجموع ميزانية TTFT (ms)",
+          "en": "TTFT budget sum (ms)"
+        },
+        "unit": {
+          "ar": "ms",
+          "en": "ms"
+        },
+        "format": "count",
+        "expr": "latRewriteMs + latRetrieveMs + latRerankMs + latTtftMs",
+        "display": [
+          {
+            "var": "latRewriteMs"
+          },
+          {
+            "text": " + "
+          },
+          {
+            "var": "latRetrieveMs"
+          },
+          {
+            "text": " + "
+          },
+          {
+            "var": "latRerankMs"
+          },
+          {
+            "text": " + "
+          },
+          {
+            "var": "latTtftMs"
+          }
+        ],
+        "practice": true
       }
     ],
     "steps": [
       {
-        "ar": "1) chunks = docs × صفحات × chunks/صفحة.",
-        "en": "1) chunks = docs × pages × chunks/page."
+        "ar": "1) chunks = docs × صفحات × chunks/صفحة = 5M × 3 × 2 = 30M.",
+        "en": "1) chunks = docs × pages × chunks/page = 5M × 3 × 2 = 30M."
       },
       {
-        "ar": "2) تخزين المتجهات الخام ≈ chunks × dims × 4 بايت (زيد 2–3× لـ HNSW).",
-        "en": "2) Raw vectors ≈ chunks × dims × 4 bytes (add 2–3× for HNSW)."
+        "ar": "2) توكنات الكوربوس = 5M × 3 × 500 = 7.5B؛ توكنات/chunk = 500 ÷ 2 = 250.",
+        "en": "2) Corpus tokens = 5M × 3 × 500 = 7.5B; tokens/chunk = 500 ÷ 2 = 250."
       },
       {
-        "ar": "3) LLM QPS = queryQps × (1 − cacheHitRate).",
-        "en": "3) LLM QPS = queryQps × (1 − cacheHitRate)."
+        "ar": "3) متجهات خام (GB عشري) = 30M × 1024 × 4 ÷ 1e9 = 122.88 GB؛ مع HNSW ×2.5 ≈ 307 GB. (مش GiB)",
+        "en": "3) Raw vectors (decimal GB) = 30M × 1024 × 4 ÷ 1e9 = 122.88 GB; × HNSW 2.5 ≈ 307 GB. (not GiB)"
       },
       {
-        "ar": "4) توكنات/ث = LLM QPS × tokens/إجابة — أساس التكلفة.",
-        "en": "4) Tokens/sec = LLM QPS × tokens/answer — drives cost."
+        "ar": "4) نص المقاطع ≈ 7.5B × 4 بايت ÷ 1e9 = 30 GB.",
+        "en": "4) Chunk text ≈ 7.5B × 4 bytes ÷ 1e9 = 30 GB."
       },
       {
-        "ar": "5) API instances = ceil(queryQps ÷ قدرة الـ instance).",
-        "en": "5) API instances = ceil(queryQps ÷ instance capacity)."
+        "ar": "5) Semantic cache قبل الاسترجاع: missQps = peakQps × (1 − hit) = 400 × 0.65 = 260 (= LLM QPS).",
+        "en": "5) Semantic cache before retrieve: missQps = peakQps × (1 − hit) = 400 × 0.65 = 260 (= LLM QPS)."
+      },
+      {
+        "ar": "6) إدخال/سؤال = system + سؤال + N×chunk = 800 + 40 + 5×250 = 2090 توكن.",
+        "en": "6) Input/query = system + question + N×chunk = 800 + 40 + 5×250 = 2090 tokens."
+      },
+      {
+        "ar": "7) Little: توازي LLM = ceil(260 × 1.5s) = 390.",
+        "en": "7) Little’s law: LLM concurrency = ceil(260 × 1.5s) = 390."
+      },
+      {
+        "ar": "8) API = ceil(400÷50) = 8؛ مع هامش 1.5× → 12.",
+        "en": "8) API = ceil(400÷50) = 8; with 1.5× headroom → 12."
+      },
+      {
+        "ar": "9) Ingest يومي: 50k تحديث × 6 chunks = 300k chunk/يوم ≈ 3.5 chunk/ث؛ إعادة بناء كاملة ≈ 30M÷200÷3600 ≈ 41.7 ساعة.",
+        "en": "9) Daily ingest: 50k updates × 6 chunks = 300k chunks/day ≈ 3.5 chunk/s; full rebuild ≈ 30M÷200÷3600 ≈ 41.7 h."
+      },
+      {
+        "ar": "10) تكلفة LLM مفترضة/يوم من متوسط 52 miss/ث؛ الأسعار افتراضات تخطيط مش تسعير AWS حي (#/aws/amazon-bedrock).",
+        "en": "10) ASSUMED LLM $/day from avg 52 miss/s; prices are planning assumptions, not live AWS (#/aws/amazon-bedrock)."
+      },
+      {
+        "ar": "11) ميزانية TTFT = 150+250+200+600 = 1200 ms (= SLO أول توكن).",
+        "en": "11) TTFT budget = 150+250+200+600 = 1200 ms (= first-token SLO)."
       }
     ]
   },
@@ -1877,8 +2908,8 @@
           "en": "Fallback to smaller model or non-interactive queue"
         },
         {
-          "ar": "زيد اعتماد Semantic Cache مؤقتاً",
-          "en": "Lean harder on Semantic Cache temporarily"
+          "ar": "زيد اعتماد Semantic Cache (مفاتيح ACL) مؤقتاً",
+          "en": "Lean harder on ACL-keyed Semantic Cache temporarily"
         },
         {
           "ar": "اطلب رفع حصة / provisioned throughput",
@@ -1904,16 +2935,16 @@
           "en": "Stop ask or switch to safe-refuse mode"
         },
         {
-          "ar": "راجع QueryLog للـ chunkIds",
-          "en": "Inspect QueryLog chunkIds"
+          "ar": "راجع QueryLog للـ chunkIds والصلاحيات",
+          "en": "Inspect QueryLog chunkIds and ACL scope"
         },
         {
-          "ar": "أصلح فلتر ACL وأعد اختبار recall=0 للسري",
-          "en": "Fix ACL filter; retest secret recall=0"
+          "ar": "أصلح pre-filter ACL؛ اختبر recall=0 للسري",
+          "en": "Fix ACL pre-filter; retest secret recall=0"
         },
         {
-          "ar": "ابطال الكاش؛ بلّغ الامتثال",
-          "en": "Invalidate caches; notify compliance"
+          "ar": "ابطال الكاش لكل مفاتيح الـ ACL المتأثرة؛ بلّغ الامتثال",
+          "en": "Invalidate caches for affected ACL keys; notify compliance"
         }
       ]
     }
@@ -2148,57 +3179,57 @@
       {
         "type": "client",
         "x": 40,
-        "y": 40
+        "y": 50
       },
       {
         "type": "lb",
-        "x": 160,
-        "y": 40
+        "x": 200,
+        "y": 50
       },
       {
         "type": "api",
-        "x": 280,
-        "y": 40
+        "x": 360,
+        "y": 50
       },
       {
         "type": "cache",
-        "x": 440,
-        "y": 40
+        "x": 500,
+        "y": 50
       },
       {
         "type": "router",
-        "x": 280,
-        "y": 130
-      },
-      {
-        "type": "db",
-        "x": 440,
-        "y": 130
+        "x": 360,
+        "y": 140
       },
       {
         "type": "storage",
         "x": 40,
-        "y": 230
+        "y": 300
       },
       {
         "type": "queue",
-        "x": 160,
-        "y": 230
+        "x": 200,
+        "y": 300
       },
       {
         "type": "worker",
-        "x": 280,
-        "y": 230
+        "x": 360,
+        "y": 300
       },
       {
         "type": "dlq",
-        "x": 160,
-        "y": 320
+        "x": 200,
+        "y": 390
+      },
+      {
+        "type": "db",
+        "x": 660,
+        "y": 90
       },
       {
         "type": "monitoring",
-        "x": 440,
-        "y": 320
+        "x": 660,
+        "y": 300
       }
     ],
     "containers": [
@@ -2209,9 +3240,9 @@
           "en": "Query path"
         },
         "x": 20,
-        "y": 10,
-        "w": 500,
-        "h": 180
+        "y": 20,
+        "w": 600,
+        "h": 210
       },
       {
         "id": "ingest-path",
@@ -2220,9 +3251,9 @@
           "en": "Ingest path"
         },
         "x": 20,
-        "y": 200,
-        "w": 340,
-        "h": 160
+        "y": 270,
+        "w": 500,
+        "h": 210
       }
     ]
   },

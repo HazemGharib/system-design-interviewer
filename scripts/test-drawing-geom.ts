@@ -217,4 +217,46 @@ for (let i = 0; i < laid.blocks.length; i++) {
   }
 }
 
+// Multi-container: membership from reference coords; laid-out boxes must not overlap
+{
+  const multi = layoutToWalkthroughGraph({
+    components: ['client', 'lb', 'api', 'storage', 'queue', 'worker', 'db'],
+    edges: [
+      { from: 'client', to: 'lb', label: { ar: 'a', en: 'a' } },
+      { from: 'lb', to: 'api', label: { ar: 'b', en: 'b' } },
+      { from: 'api', to: 'db', label: { ar: 'c', en: 'c' } },
+      { from: 'storage', to: 'queue', label: { ar: 'd', en: 'd' } },
+      { from: 'queue', to: 'worker', label: { ar: 'e', en: 'e' } },
+      { from: 'worker', to: 'db', label: { ar: 'f', en: 'f' } },
+    ],
+    referenceLayout: [
+      { type: 'client', x: 40, y: 50 },
+      { type: 'lb', x: 200, y: 50 },
+      { type: 'api', x: 360, y: 50 },
+      { type: 'storage', x: 40, y: 300 },
+      { type: 'queue', x: 200, y: 300 },
+      { type: 'worker', x: 360, y: 300 },
+      { type: 'db', x: 640, y: 160 },
+    ],
+    containers: [
+      { id: 'query', label: { ar: 'Q', en: 'Query path' }, x: 20, y: 20, w: 520, h: 200 },
+      { id: 'ingest', label: { ar: 'I', en: 'Ingest path' }, x: 20, y: 270, w: 500, h: 200 },
+    ],
+  }, 'horizontal');
+  const q = multi.containers.find(c => c.id === 'query')!;
+  const ing = multi.containers.find(c => c.id === 'ingest')!;
+  assert.ok(q.memberIds.includes('client') && q.memberIds.includes('api'), `query members ${q.memberIds}`);
+  assert.ok(ing.memberIds.includes('storage') && ing.memberIds.includes('worker'), `ingest members ${ing.memberIds}`);
+  assert.ok(!q.memberIds.includes('db') && !ing.memberIds.includes('db'), 'db stays shared');
+  const overlapX = Math.min(q.x + q.w, ing.x + ing.w) - Math.max(q.x, ing.x);
+  const overlapY = Math.min(q.y + q.h, ing.y + ing.h) - Math.max(q.y, ing.y);
+  const area = Math.max(0, overlapX) * Math.max(0, overlapY);
+  assert.equal(area, 0, `query/ingest containers overlap area=${area}`);
+  // titles sit above node tops
+  const qTop = Math.min(...multi.blocks.filter(b => q.memberIds.includes(b.id)).map(b => b.y));
+  const iTop = Math.min(...multi.blocks.filter(b => ing.memberIds.includes(b.id)).map(b => b.y));
+  assert.ok(q.y + 12 <= qTop, 'query title band above nodes');
+  assert.ok(ing.y + 12 <= iTop, 'ingest title band above nodes');
+}
+
 console.log('test-templates-flows: ok');

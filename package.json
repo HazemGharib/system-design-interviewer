@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "validate": "tsx scripts/validate-content.ts",
-    "test": "tsx scripts/test-drawing-geom.ts && tsx scripts/test-radar-drawing.ts && tsx scripts/test-capacity-fixes.ts && tsx scripts/test-pitfalls.ts && tsx scripts/test-aws-dictionary.ts",
+    "test": "tsx scripts/test-drawing-geom.ts && tsx scripts/test-radar-drawing.ts && tsx scripts/test-capacity-fixes.ts && tsx scripts/test-enterprise-rag-capacity.ts && tsx scripts/test-pitfalls.ts && tsx scripts/test-aws-dictionary.ts",
     "build": "npm run validate && npm test && tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"

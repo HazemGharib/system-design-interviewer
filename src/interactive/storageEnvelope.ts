@@ -1,6 +1,16 @@
 import type { Lang } from '../types';
 import { STORAGE_VERSION } from './storageConstants';
 
+function parseKnownMap(raw: unknown): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (v === true) out[id] = true;
+    }
+  }
+  return out;
+}
+
 /** Pure envelope repair — no scenario content imports (safe for unit tests). */
 export function parseStoredGlobal(parsed: unknown): {
   version: number;
@@ -8,6 +18,7 @@ export function parseStoredGlobal(parsed: unknown): {
   currentScenario: string | null;
   scenariosRaw: Record<string, unknown>;
   pitfallsKnown: Record<string, boolean>;
+  awsKnown: Record<string, boolean>;
 } {
   if (parsed == null || typeof parsed !== 'object') {
     return {
@@ -16,6 +27,7 @@ export function parseStoredGlobal(parsed: unknown): {
       currentScenario: null,
       scenariosRaw: {},
       pitfallsKnown: {},
+      awsKnown: {},
     };
   }
   const obj = parsed as Record<string, unknown>;
@@ -26,18 +38,12 @@ export function parseStoredGlobal(parsed: unknown): {
       if (raw && typeof raw === 'object') scenariosRaw[id] = raw;
     }
   }
-  const pitfallsKnown: Record<string, boolean> = {};
-  const knownIn = obj.pitfallsKnown;
-  if (knownIn && typeof knownIn === 'object' && !Array.isArray(knownIn)) {
-    for (const [id, v] of Object.entries(knownIn as Record<string, unknown>)) {
-      if (v === true) pitfallsKnown[id] = true;
-    }
-  }
   return {
     version: STORAGE_VERSION,
     lang: obj.lang === 'en' ? 'en' : 'ar',
     currentScenario: typeof obj.currentScenario === 'string' ? obj.currentScenario : null,
     scenariosRaw,
-    pitfallsKnown,
+    pitfallsKnown: parseKnownMap(obj.pitfallsKnown),
+    awsKnown: parseKnownMap(obj.awsKnown),
   };
 }

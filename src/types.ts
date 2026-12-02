@@ -223,11 +223,13 @@ export interface SavedScenarioState {
 }
 
 export interface GlobalState {
-  /** localStorage schema version (sysdesign-interview-v5 key). */
+  /** localStorage schema version (sysdesign-interview-v5 key, STORAGE_VERSION). */
   version: number;
   lang: Lang;
   currentScenario: string | null;
   scenarios: Record<string, SavedScenarioState>;
   /** Pitfalls & Tips items the user marked as known (item id → true). */
   pitfallsKnown: Record<string, boolean>;
+  /** AWS Dictionary services the user marked as known (service id → true). */
+  awsKnown: Record<string, boolean>;
 }

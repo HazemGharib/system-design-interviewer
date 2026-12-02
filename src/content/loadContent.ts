@@ -1,5 +1,5 @@
 import type { Scenario } from '../types';
-import type { CheatsheetJson, GlossaryJson, PitfallsJson, ScenarioJson } from './types';
+import type { AwsServicesJson, CheatsheetJson, GlossaryJson, PitfallsJson, ScenarioJson } from './types';
 import glossaryJson from '../data/glossary.json';
 import paletteJson from '../data/palette.json';
 import manifestJson from '../data/scenarios/manifest.json';
@@ -138,6 +138,19 @@ export async function loadPitfalls(): Promise<PitfallsJson> {
 
 export function getPitfalls(): PitfallsJson | null {
   return pitfallsCache;
+}
+
+let awsServicesCache: AwsServicesJson | null = null;
+
+export async function loadAwsServices(): Promise<AwsServicesJson> {
+  if (awsServicesCache) return awsServicesCache;
+  const mod = await import('../data/aws-services.json');
+  awsServicesCache = mod.default as AwsServicesJson;
+  return awsServicesCache;
+}
+
+export function getAwsServices(): AwsServicesJson | null {
+  return awsServicesCache;
 }
 
 export function getGlossaryTerm(id: string) {

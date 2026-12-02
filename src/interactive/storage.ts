@@ -83,6 +83,7 @@ export const emptyGlobal = (): GlobalState => ({
   currentScenario: null,
   scenarios: {},
   pitfallsKnown: {},
+  awsKnown: {},
 });
 
 /** Migrate/repair older or corrupt localStorage shapes into STORAGE_VERSION. */
@@ -103,6 +104,7 @@ export function migrateGlobalState(parsed: unknown): GlobalState {
     currentScenario: envelope.currentScenario,
     scenarios,
     pitfallsKnown: envelope.pitfallsKnown,
+    awsKnown: envelope.awsKnown,
   };
 }
 

@@ -23,6 +23,7 @@ interface Props {
   onOpenTerm: (termId: string) => void;
   onOpenCheatsheet: () => void;
   onOpenGlossary: () => void;
+  onOpenAws?: () => void;
 }
 
 const UI = {
@@ -77,6 +78,7 @@ export function PitfallsTips({
   onOpenTerm,
   onOpenCheatsheet,
   onOpenGlossary,
+  onOpenAws,
 }: Props) {
   const [data, setData] = useState<PitfallsJson | null>(null);
   const [query, setQuery] = useState('');
@@ -123,6 +125,9 @@ export function PitfallsTips({
         <button type="button" onClick={onToggleLang} style={btn}>{lang === 'ar' ? 'English' : 'عربي'}</button>
         <button type="button" onClick={onOpenCheatsheet} style={btn}>{t('cheatsheet', lang)}</button>
         <button type="button" onClick={onOpenGlossary} style={btn}>{t('glossary', lang)}</button>
+        {onOpenAws && (
+          <button type="button" onClick={onOpenAws} style={btn}>{t('awsDictionary', lang)}</button>
+        )}
       </div>
       {children}
     </div>

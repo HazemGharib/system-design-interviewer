@@ -220,17 +220,31 @@ const stages: Stage[] = [
     currentScenario: null,
     scenarios: {},
     pitfallsKnown: { 'meaningful-names': true, junk: false },
+    awsKnown: { 'amazon-s3': true, skip: false },
   });
-  assert.equal(migrated.version, 5);
+  assert.equal(migrated.version, 6);
   assert.equal(migrated.lang, 'en');
   assert.deepEqual(migrated.pitfallsKnown, { 'meaningful-names': true });
+  assert.deepEqual(migrated.awsKnown, { 'amazon-s3': true });
   const junk = parseStoredGlobal(null);
-  assert.equal(junk.version, 5);
+  assert.equal(junk.version, 6);
   assert.equal(junk.lang, 'ar');
   assert.deepEqual(junk.pitfallsKnown, {});
+  assert.deepEqual(junk.awsKnown, {});
   const bad = parseStoredGlobal({ lang: 'xx', scenarios: 'nope' });
   assert.equal(bad.lang, 'ar');
   assert.deepEqual(bad.scenariosRaw, {});
+  // v5 localStorage without awsKnown still migrates
+  const fromV5 = parseStoredGlobal({
+    version: 5,
+    lang: 'ar',
+    currentScenario: null,
+    scenarios: {},
+    pitfallsKnown: { dry: true },
+  });
+  assert.equal(fromV5.version, 6);
+  assert.deepEqual(fromV5.awsKnown, {});
+  assert.deepEqual(fromV5.pitfallsKnown, { dry: true });
 }
 
 console.log('test-radar-drawing: ok');

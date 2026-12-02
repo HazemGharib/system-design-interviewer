@@ -23,6 +23,7 @@ const RadarChart = lazy(() => import('./components/RadarChart').then(m => ({ def
 const CheatSheet = lazy(() => import('./components/CheatSheet').then(m => ({ default: m.CheatSheet })));
 const Glossary = lazy(() => import('./components/Glossary').then(m => ({ default: m.Glossary })));
 const PitfallsTips = lazy(() => import('./components/PitfallsTips').then(m => ({ default: m.PitfallsTips })));
+const AwsDictionary = lazy(() => import('./components/AwsDictionary').then(m => ({ default: m.AwsDictionary })));
 
 const ALL_TERM_IDS = GLOSSARY.terms.map(term => term.id);
 
@@ -34,7 +35,8 @@ type AppRoute =
   | { name: 'home' }
   | { name: 'cheatsheet' }
   | { name: 'glossary'; termId?: string }
-  | { name: 'pitfalls'; itemId?: string };
+  | { name: 'pitfalls'; itemId?: string }
+  | { name: 'aws'; serviceId?: string };
 
 function parseHash(): AppRoute {
   const hash = typeof location !== 'undefined' ? location.hash : '';
@@ -43,6 +45,8 @@ function parseHash(): AppRoute {
   if (gloss) return { name: 'glossary', termId: gloss[1] ? decodeURIComponent(gloss[1]) : undefined };
   const pitfalls = hash.match(/^#\/pitfalls(?:\/([^/?#]+))?$/);
   if (pitfalls) return { name: 'pitfalls', itemId: pitfalls[1] ? decodeURIComponent(pitfalls[1]) : undefined };
+  const aws = hash.match(/^#\/aws(?:\/([^/?#]+))?$/);
+  if (aws) return { name: 'aws', serviceId: aws[1] ? decodeURIComponent(aws[1]) : undefined };
   return { name: 'home' };
 }
 
@@ -173,11 +177,13 @@ function Hero({
   onOpenCheatsheet,
   onOpenGlossary,
   onOpenPitfalls,
+  onOpenAws,
 }: {
   lang: Lang;
   onOpenCheatsheet?: () => void;
   onOpenGlossary?: () => void;
   onOpenPitfalls?: () => void;
+  onOpenAws?: () => void;
 }) {
   const linkBtn: CSSProperties = {
     padding: '10px 14px', borderRadius: 10, border: '1px solid rgba(246,241,232,0.35)',
@@ -209,6 +215,11 @@ function Hero({
         {onOpenPitfalls && (
           <button type="button" onClick={onOpenPitfalls} style={linkBtn}>
             {t('pitfallsTips', lang)}
+          </button>
+        )}
+        {onOpenAws && (
+          <button type="button" onClick={onOpenAws} style={linkBtn}>
+            {t('awsDictionary', lang)}
           </button>
         )}
       </div>
@@ -712,6 +723,11 @@ export default function App() {
     location.hash = itemId ? `#/pitfalls/${itemId}` : '#/pitfalls';
     setRoute({ name: 'pitfalls', itemId });
   };
+  const openAws = (serviceId?: string) => {
+    rememberReturn();
+    location.hash = serviceId ? `#/aws/${serviceId}` : '#/aws';
+    setRoute({ name: 'aws', serviceId });
+  };
   const goBackFromContent = () => {
     if (routeReturn && routeReturn !== location.hash) {
       location.hash = routeReturn;
@@ -843,6 +859,7 @@ export default function App() {
           onToggleLang={toggleLang}
           onOpenTerm={(id) => openGlossary(id)}
           onOpenCheatsheet={openCheatsheet}
+          onOpenAws={() => openAws()}
         />
       </Suspense>
     );
@@ -861,6 +878,27 @@ export default function App() {
           onOpenTerm={(id) => openGlossary(id)}
           onOpenCheatsheet={openCheatsheet}
           onOpenGlossary={() => openGlossary()}
+          onOpenAws={() => openAws()}
+        />
+      </Suspense>
+    );
+  }
+
+  if (route.name === 'aws') {
+    return (
+      <Suspense fallback={<LazyFallback />}>
+        <AwsDictionary
+          lang={lang}
+          serviceId={route.serviceId}
+          known={globalState.awsKnown || {}}
+          onKnownChange={(awsKnown) => updateGlobalState({ awsKnown })}
+          onBack={goBackFromContent}
+          onToggleLang={toggleLang}
+          onOpenTerm={(id) => openGlossary(id)}
+          onOpenService={(id) => openAws(id)}
+          onOpenCheatsheet={openCheatsheet}
+          onOpenGlossary={() => openGlossary()}
+          onOpenPitfalls={() => openPitfalls()}
         />
       </Suspense>
     );
@@ -886,6 +924,7 @@ export default function App() {
           onOpenCheatsheet={openCheatsheet}
           onOpenGlossary={() => openGlossary()}
           onOpenPitfalls={() => openPitfalls()}
+          onOpenAws={() => openAws()}
         />
         <SoftCard lang={lang}>
           <ChaosToggle lang={lang} enabled={chaosPref} onToggle={() => setChaosPref(v => !v)} />
@@ -969,6 +1008,7 @@ export default function App() {
         onOpenCheatsheet={openCheatsheet}
         onOpenGlossary={() => openGlossary()}
         onOpenPitfalls={() => openPitfalls()}
+        onOpenAws={() => openAws()}
       />
 
       {scenarioState.chaos.enabled && (

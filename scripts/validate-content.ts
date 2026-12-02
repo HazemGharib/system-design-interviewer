@@ -447,6 +447,115 @@ if (!existsSync(pitfallsPath)) {
   }
 }
 
+const AwsBiList = z.object({
+  ar: z.array(z.string().min(1)).min(1),
+  en: z.array(z.string().min(1)).min(1),
+});
+
+const AwsCategoryIds = z.enum([
+  'compute',
+  'containers',
+  'storage',
+  'databases',
+  'networking',
+  'security',
+  'integration',
+  'analytics',
+  'developer-tools',
+  'management',
+  'serverless',
+  'ai-ml',
+]);
+
+const AwsExample = z.object({
+  lang: z.literal('ts'),
+  do: z.object({ code: z.string().min(1) }),
+  dont: z.object({ code: z.string().min(1) }),
+});
+
+const AwsService = z.object({
+  id: z.string().min(1),
+  name: Bi,
+  category: AwsCategoryIds,
+  summary: Bi,
+  whatItIs: Bi,
+  keyDetails: AwsBiList,
+  whenToUse: AwsBiList,
+  whenNotToUse: AwsBiList,
+  compareWith: Bi,
+  pricingModel: Bi,
+  docsUrl: z.string().url().refine((u) => u.startsWith('https://'), 'docsUrl must be https'),
+  relatedServiceIds: z.array(z.string()),
+  termIds: z.array(z.string()),
+  tags: z.array(z.string()),
+  example: AwsExample.optional(),
+});
+
+const AwsServicesSchema = z.object({
+  categories: z.array(z.object({
+    id: AwsCategoryIds,
+    title: Bi,
+    startHere: Bi,
+  })).length(12),
+  services: z.array(AwsService).min(80),
+});
+
+const awsPath = join(dataDir, 'aws-services.json');
+let awsCount = 0;
+if (!existsSync(awsPath)) {
+  fail('aws-services.json is missing');
+} else {
+  const awsRaw = readJson('aws-services.json');
+  const awsParsed = AwsServicesSchema.safeParse(awsRaw);
+  if (!awsParsed.success) {
+    fail(`aws-services.json: ${awsParsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+  } else {
+    const aws = awsParsed.data;
+    awsCount = aws.services.length;
+    const catIds = new Set(aws.categories.map(c => c.id));
+    const needed = [
+      'compute', 'containers', 'storage', 'databases', 'networking', 'security',
+      'integration', 'analytics', 'developer-tools', 'management', 'serverless', 'ai-ml',
+    ] as const;
+    for (const need of needed) {
+      if (!catIds.has(need)) fail(`aws-services.json missing category "${need}"`);
+    }
+    const serviceIds = new Set<string>();
+    const arabicInCode = /[\u0600-\u06FF]/;
+    for (const cat of aws.categories) {
+      if (!cat.startHere.ar.trim() || !cat.startHere.en.trim()) {
+        fail(`aws category "${cat.id}" needs startHere`);
+      }
+    }
+    for (const svc of aws.services) {
+      if (serviceIds.has(svc.id)) fail(`aws duplicate service id "${svc.id}"`);
+      serviceIds.add(svc.id);
+      if (!catIds.has(svc.category)) fail(`aws service "${svc.id}" unknown category "${svc.category}"`);
+      if (svc.keyDetails.ar.length < 4 || svc.keyDetails.en.length < 4) {
+        fail(`aws service "${svc.id}" keyDetails needs ≥4 bullets`);
+      }
+      if (svc.keyDetails.ar.length > 6 || svc.keyDetails.en.length > 6) {
+        fail(`aws service "${svc.id}" keyDetails should be ≤6 bullets`);
+      }
+      for (const tid of svc.termIds) {
+        if (!termIds.has(tid)) fail(`aws service "${svc.id}" links missing glossary term "${tid}"`);
+      }
+      if (svc.example) {
+        if (arabicInCode.test(svc.example.do.code) || arabicInCode.test(svc.example.dont.code)) {
+          fail(`aws service "${svc.id}" example code must not contain Arabic`);
+        }
+      }
+    }
+    for (const svc of aws.services) {
+      for (const rid of svc.relatedServiceIds) {
+        if (!serviceIds.has(rid)) fail(`aws service "${svc.id}" relatedServiceIds missing "${rid}"`);
+      }
+    }
+    const aiCount = aws.services.filter(s => s.category === 'ai-ml').length;
+    if (aiCount < 18) fail(`aws ai-ml category needs ≥18 services (got ${aiCount})`);
+  }
+}
+
 if (errors.length) {
   console.error('\nContent validation FAILED:\n');
   for (const e of errors) console.error(' -', e);
@@ -457,4 +566,4 @@ if (errors.length) {
 const pitfallsCount = existsSync(pitfallsPath)
   ? (readJson('pitfalls.json') as { sections: { items: unknown[] }[] }).sections.reduce((n, s) => n + s.items.length, 0)
   : 0;
-console.log(`OK — ${fileIds.length} scenarios, ${cheatsheet.categories.reduce((n, c) => n + c.entries.length, 0)} cheat entries, ${glossary.terms.length} glossary terms, ${pitfallsCount} pitfalls tips.`);
+console.log(`OK — ${fileIds.length} scenarios, ${cheatsheet.categories.reduce((n, c) => n + c.entries.length, 0)} cheat entries, ${glossary.terms.length} glossary terms, ${pitfallsCount} pitfalls tips, ${awsCount} aws services.`);

@@ -143,3 +143,64 @@ export interface PitfallSectionJson {
 export interface PitfallsJson {
   sections: PitfallSectionJson[];
 }
+
+export type AwsCategoryId =
+  | 'compute'
+  | 'containers'
+  | 'storage'
+  | 'databases'
+  | 'networking'
+  | 'security'
+  | 'integration'
+  | 'analytics'
+  | 'developer-tools'
+  | 'management'
+  | 'serverless'
+  | 'ai-ml';
+
+export interface AwsExampleBlock {
+  code: string;
+}
+
+export interface AwsServiceExample {
+  lang: 'ts';
+  do: AwsExampleBlock;
+  dont: AwsExampleBlock;
+}
+
+export interface AwsServiceJson {
+  id: string;
+  name: Bi;
+  category: AwsCategoryId;
+  /** One-line summary. */
+  summary: Bi;
+  /** Beginner explanation: what it is + tiny example scenario. */
+  whatItIs: Bi;
+  /** 4–6 important bullets (generic when exact limits are uncertain). */
+  keyDetails: { ar: string[]; en: string[] };
+  whenToUse: { ar: string[]; en: string[] };
+  whenNotToUse: { ar: string[]; en: string[] };
+  /** What to compare it with (plain prose). */
+  compareWith: Bi;
+  /** Short pricing chip text. */
+  pricingModel: Bi;
+  /** Official AWS docs or product page (https). */
+  docsUrl: string;
+  relatedServiceIds: string[];
+  termIds: string[];
+  tags: string[];
+  /** Optional Do/Don't TypeScript examples only. */
+  example?: AwsServiceExample;
+}
+
+export interface AwsCategoryJson {
+  id: AwsCategoryId;
+  title: Bi;
+  /** Beginner learning-order hint (“ابدأ من هنا”). */
+  startHere: Bi;
+}
+
+export interface AwsServicesJson {
+  categories: AwsCategoryJson[];
+  services: AwsServiceJson[];
+}

@@ -1,6 +1,6 @@
 # System Design Interview Trainer (PWA)
 
-Practice system design interviews offline: 9 scenarios, Senior/Staff levels, Arabic (Egyptian RTL) ↔ English, interactive drawing board, capacity calculator, chaos mode, trade-off cards, radar report, pattern cheat sheet, and a bilingual glossary.
+Practice system design interviews offline: 9 scenarios, Senior/Staff levels, Arabic (Egyptian RTL) ↔ English, interactive drawing board, capacity calculator, chaos mode, trade-off cards, radar report, pattern cheat sheet, bilingual glossary, pitfalls & tips, and a beginner AWS Dictionary.
 
 ## Run locally
 
@@ -42,6 +42,8 @@ Content is JSON under `src/data/` — see [CONTENT.md](./CONTENT.md) for how to 
 - **Radar report**: SVG radar + attempt history in localStorage
 - **Cheat sheet**: searchable pattern catalog + Print/PDF (`#/cheatsheet`) with glossary appendix
 - **Glossary**: searchable A–Z / category index + term pages (`#/glossary`, `#/glossary/<id>`)
+- **Pitfalls & Tips**: clean-code / pitfalls / algorithms with Do/Don’t TypeScript (`#/pitfalls`)
+- **AWS Dictionary**: 80+ services for beginners, category chips + search + “I know this” (`#/aws`, `#/aws/<id>`)
 
 ## Deploy
 

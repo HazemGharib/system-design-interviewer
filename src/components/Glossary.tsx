@@ -10,6 +10,7 @@ interface Props {
   onToggleLang: () => void;
   onOpenTerm: (termId: string) => void;
   onOpenCheatsheet: () => void;
+  onOpenAws?: () => void;
 }
 
 const UI = {
@@ -30,10 +31,11 @@ const UI = {
   categories: { ar: 'حسب التصنيف', en: 'By category' },
   results: { ar: 'نتيجة', en: 'results' },
   cheatsheet: { ar: 'الشيت', en: 'Cheat sheet' },
+  aws: { ar: 'قاموس AWS', en: 'AWS Dictionary' },
   notFound: { ar: 'المصطلح مش موجود.', en: 'Term not found.' },
 } as const;
 
-export function Glossary({ lang, termId, onBack, onToggleLang, onOpenTerm, onOpenCheatsheet }: Props) {
+export function Glossary({ lang, termId, onBack, onToggleLang, onOpenTerm, onOpenCheatsheet, onOpenAws }: Props) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'az' | 'category'>('category');
   const [catFilter, setCatFilter] = useState('all');
@@ -72,6 +74,9 @@ export function Glossary({ lang, termId, onBack, onToggleLang, onOpenTerm, onOpe
           <button type="button" onClick={() => { location.hash = '#/glossary'; }} style={btn}>{localizedText(UI.title, lang)}</button>
           <button type="button" onClick={onToggleLang} style={btn}>{lang === 'ar' ? 'English' : 'عربي'}</button>
           <button type="button" onClick={onOpenCheatsheet} style={btn}>{localizedText(UI.cheatsheet, lang)}</button>
+          {onOpenAws && (
+            <button type="button" onClick={onOpenAws} style={btn}>{localizedText(UI.aws, lang)}</button>
+          )}
         </div>
         {!term ? (
           <p>{localizedText(UI.notFound, lang)}</p>
@@ -119,6 +124,9 @@ export function Glossary({ lang, termId, onBack, onToggleLang, onOpenTerm, onOpe
         <button type="button" onClick={onBack} style={btn}>{localizedText(UI.back, lang)}</button>
         <button type="button" onClick={onToggleLang} style={btn}>{lang === 'ar' ? 'English' : 'عربي'}</button>
         <button type="button" onClick={onOpenCheatsheet} style={btn}>{localizedText(UI.cheatsheet, lang)}</button>
+        {onOpenAws && (
+          <button type="button" onClick={onOpenAws} style={btn}>{localizedText(UI.aws, lang)}</button>
+        )}
       </div>
       <h1 style={{ margin: '0 0 8px', fontSize: 'clamp(1.4rem, 5vw, 1.85rem)' }}>{localizedText(UI.title, lang)}</h1>
       <p style={{ margin: '0 0 16px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>{localizedText(UI.subtitle, lang)}</p>

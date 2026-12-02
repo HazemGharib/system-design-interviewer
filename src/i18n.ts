@@ -122,6 +122,7 @@ export const UI_STRINGS = {
   cheatsheet: { ar: 'مرجع الأنماط', en: 'Cheat Sheet' },
   glossary: { ar: 'القاموس', en: 'Glossary' },
   pitfallsTips: { ar: 'نصائح وأخطاء شائعة', en: 'Pitfalls & Tips' },
+  awsDictionary: { ar: 'قاموس AWS', en: 'AWS Dictionary' },
   connectMode: { ar: 'توصيل', en: 'Connect' },
   deleteSelected: { ar: 'احذف المحدد', en: 'Delete selected' },
   clearBoard: { ar: 'امسح اللوحة', en: 'Clear board' },

@@ -109,6 +109,7 @@ for (const id of [
   'typeahead',
   'payment-system',
   'ride-sharing',
+  'enterprise-rag',
 ]) {
   assert.ok(
     (templates.scenarios[id]?.blocks.length || 0) >= 3,

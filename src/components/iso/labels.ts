@@ -91,9 +91,13 @@ export function placeLabels(
   for (const c of candidates) {
     if (!c.text) continue;
     const w = measurePillWidth(c.text);
-    const hits = (lx: number, ly: number) => {
-      const box = { x: lx, y: ly, w, h };
-      return obstacles.some(o => overlaps(box, o, 6)) || placed.some(p => overlaps(box, p, 4));
+    const boxAt = (lx: number, ly: number) => ({ x: lx, y: ly, w, h });
+    const hitCount = (lx: number, ly: number) => {
+      const box = boxAt(lx, ly);
+      let n = 0;
+      for (const o of obstacles) if (overlaps(box, o, 8)) n++;
+      for (const p of placed) if (overlaps(box, p, 4)) n++;
+      return n;
     };
 
     const anchors = c.path?.length
@@ -104,62 +108,29 @@ export function placeLabels(
     if (!anchors.length) continue;
 
     // Prefer below the stroke (screen +Y) — above lands on block top faces / names.
-    const offsets: [number, number][] = [
-      [0, 16],
-      [0, 24],
-      [0, 32],
-      [14, 18],
-      [-14, 18],
-      [0, -18],
-      [0, -26],
-      [18, 0],
-      [-18, 0],
-      [22, 22],
-      [-22, 22],
-      [0, 40],
-      [0, -40],
-    ];
+    const offsets: [number, number][] = [];
+    for (const oy of [18, 26, 34, 42, 52, 64, 78, -20, -28, -36]) {
+      offsets.push([0, oy], [16, oy], [-16, oy], [28, oy], [-28, oy]);
+    }
 
     let best: { x: number; y: number; score: number } | null = null;
-    // Score: prefer mid-path anchors + below-edge offsets.
     for (let ai = 0; ai < anchors.length; ai++) {
       const a = anchors[ai];
       const midBias = 1 - Math.abs(ai / (anchors.length - 1 || 1) - 0.5) * 2;
       for (const [ox, oy] of offsets) {
         const x = a.x - w / 2 + ox;
         const y = a.y - h / 2 + oy;
-        if (hits(x, y)) continue;
-        const belowBonus = oy > 0 ? 3 : 0;
-        const score = midBias * 10 + belowBonus - Math.hypot(ox, oy) * 0.04;
+        const hits = hitCount(x, y);
+        const belowBonus = oy > 0 ? 4 : 0;
+        // Soft: allow evaluating overlapping candidates; hard-clear wins first.
+        const score = (hits === 0 ? 1000 : -hits * 40) + midBias * 10 + belowBonus - Math.hypot(ox, oy) * 0.03;
         if (!best || score > best.score) best = { x, y, score };
       }
     }
 
     if (!best) {
-      // Last resort: walk further off the path mid without landing on obstacles.
       const mid = anchors[Math.floor(anchors.length / 2)];
-      for (let push = 8; push <= 80 && !best; push += 8) {
-        for (const [dx, dy] of [
-          [0, -1],
-          [0, 1],
-          [1, 0],
-          [-1, 0],
-          [1, -1],
-          [-1, -1],
-          [1, 1],
-          [-1, 1],
-        ] as const) {
-          const x = mid.x - w / 2 + dx * push;
-          const y = mid.y - h / 2 + dy * push;
-          if (!hits(x, y)) {
-            best = { x, y, score: -push };
-            break;
-          }
-        }
-      }
-      if (!best) {
-        best = { x: mid.x - w / 2, y: mid.y - h / 2 - 36, score: -999 };
-      }
+      best = { x: mid.x - w / 2, y: mid.y + 40, score: -999 };
     }
 
     placed.push({ id: c.id, text: c.text, x: best.x, y: best.y, w, h, kind: c.kind });

@@ -129,10 +129,13 @@ Ink / hard-shadow fill: `#211e1b` / `#1c1a17`. Scene paper feel: warm off-white 
 | HUD dock pad `Tf` | `{ x: 10, top: 16, bottom: 10 }` |
 | Card clear pad `Ef` | `12` |
 | Initial view | Desktop: **Fit all** overview (full color, dark edges). Phone (≤500): **step/focus** (≥70px blocks); Fit all only via button |
-| Step camera | Tween to active-node bounds (`move` 820ms, `inOut`); packets only on active links; unrevealed nodes hidden |
+| Step camera | Frame revealed+active with pad; cap desktop blocks ≈130px; packets on active links; unrevealed hidden |
 | Overview dim | **None** — full clay color + ink edges with arrows |
 | Floor hug | Member footprint bbox + **2** gu; floors must not overlap in grid or screen AABB |
 | Floor title | Below platform screen silhouette (never over a member) |
+| Edge pills | Mid-stroke, below edge; collide with silhouettes + name plates |
+| Orphans | Solo platforms beside neighbor (Monitoring/DB); short edges |
+| Overview text | Pills ≥12 CSS px via canvas height / SVG font scale |
 
 ## Composition (v30)
 

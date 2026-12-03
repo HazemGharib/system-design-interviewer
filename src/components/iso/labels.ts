@@ -61,11 +61,12 @@ export function placeLabels(
       return obstacles.some(o => overlaps(box, o)) || placed.some(p => overlaps(box, p));
     };
 
+    // Stay close to the edge midpoint — prefer small offsets over floating away.
     let x = c.prefer.x - w / 2;
-    let y = c.prefer.y - h / 2 - 12;
+    let y = c.prefer.y - h / 2 - 10;
     if (hits(x, y)) {
       let found = false;
-      const pushes = [14, 22, 30, 40, 52, 68, 86, 104];
+      const pushes = [8, 14, 20, 28, 36, 46];
       const dirs = [
         [0, -1],
         [0, 1],
@@ -79,7 +80,7 @@ export function placeLabels(
       outer: for (const push of pushes) {
         for (const [dx, dy] of dirs) {
           const tx = c.prefer.x - w / 2 + dx * push;
-          const ty = c.prefer.y - h / 2 + dy * push;
+          const ty = c.prefer.y - h / 2 - 10 + dy * push;
           if (!hits(tx, ty)) {
             x = tx;
             y = ty;
@@ -89,11 +90,9 @@ export function placeLabels(
         }
       }
       if (!found) {
+        // Last resort: keep near prefer, nudge slightly rather than flying off
         x = c.prefer.x - w / 2;
-        y = c.prefer.y - h / 2 - 120;
-        for (let i = 0; i < 20 && hits(x, y); i++) {
-          x += (i % 2 === 0 ? 1 : -1) * (18 + i * 6);
-        }
+        y = c.prefer.y - h / 2 - 10;
       }
     }
     placed.push({ id: c.id, text: c.text, x, y, w, h, kind: c.kind });

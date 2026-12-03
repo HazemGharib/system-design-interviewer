@@ -183,11 +183,12 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   const lastTap = useRef(0);
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
   /** Fit-all overview locks camera to whole graph until the next step. */
-  const forceFitAll = useRef(true);
+  const forceFitAll = useRef(false);
   const prevRevealed = useRef<Set<string>>(new Set());
   const [enterAt, setEnterAt] = useState<Map<string, number>>(() => new Map());
   const [nowMs, setNowMs] = useState(0);
-  const [overviewMode, setOverviewMode] = useState(true);
+  /** Desktop may start overview; phone (390) always starts step/focus. */
+  const [overviewMode, setOverviewMode] = useState(() => !phone);
 
   const allBounds = useMemo(() => {
     const edgePts: { x: number; y: number }[] = [];
@@ -316,9 +317,16 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     if (!didInitStep.current) {
       didInitStep.current = true;
       prevStepKey.current = stepKey;
-      forceFitAll.current = true;
-      setOverviewMode(true);
-      applyCamera(allBounds, false, true, 0);
+      // Phone: step/focus from the first frame. Desktop: Fit-all overview.
+      if (phone) {
+        forceFitAll.current = false;
+        setOverviewMode(false);
+        applyCamera(focusBounds, false, false, 0);
+      } else {
+        forceFitAll.current = true;
+        setOverviewMode(true);
+        applyCamera(allBounds, false, true, 0);
+      }
       return;
     }
     if (prevStepKey.current !== stepKey) {
@@ -328,7 +336,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       applyCamera(focusBounds, true, false, 0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stepKey, allBounds, focusBounds]);
+  }, [stepKey, allBounds, focusBounds, phone]);
 
   // Fit-all token / layout changes while overview is locked.
   useEffect(() => {
@@ -337,11 +345,17 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitToken, allBounds]);
 
-  // Initial + resize: start Fit all (centered overview).
+  // Initial + resize.
   useEffect(() => {
-    forceFitAll.current = true;
-    setOverviewMode(true);
-    applyCamera(allBounds, false, true, 0);
+    if (phone) {
+      forceFitAll.current = false;
+      setOverviewMode(false);
+      applyCamera(focusBounds, false, false, 0);
+    } else {
+      forceFitAll.current = true;
+      setOverviewMode(true);
+      applyCamera(allBounds, false, true, 0);
+    }
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
@@ -355,7 +369,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     ro.observe(el);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene.nodes, scene.floors]);
+  }, [scene.nodes, scene.floors, phone]);
 
   // Enter tweens for newly revealed nodes
   useEffect(() => {
@@ -852,15 +866,16 @@ export function IsoSolutionScene(props: IsoSceneProps) {
 
         <g className="iso-edges">
           {[...edgeScreen.entries()].map(([id, v]) => {
+            // Step mode: only revealed edges. Overview: every edge, full ink + arrows.
             const revealed =
               overviewMode ||
-              revealedEdgeKeys.size === 0 ||
               revealedEdgeKeys.has(v.edge.key) ||
               (packet && v.edge.fromType === packet.from && v.edge.toType === packet.to);
             if (!revealed) return null;
             const active =
-              activeEdgeKeys.has(v.edge.key) ||
-              (packet && v.edge.fromType === packet.from && v.edge.toType === packet.to);
+              !overviewMode &&
+              (activeEdgeKeys.has(v.edge.key) ||
+                (packet && v.edge.fromType === packet.from && v.edge.toType === packet.to));
             return (
               <path
                 key={id}
@@ -873,7 +888,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
                 fill="none"
                 stroke={active ? '#C47A2C' : OUTLINE}
                 strokeWidth={EDGE_STROKE_W}
-                opacity={active ? 1 : overviewMode ? 0.35 : 0.22}
+                opacity={overviewMode || active ? 1 : 0.28}
                 strokeLinejoin="round"
                 strokeLinecap="round"
                 markerEnd={active ? 'url(#iso-arrow-active)' : 'url(#iso-arrow)'}
@@ -887,14 +902,13 @@ export function IsoSolutionScene(props: IsoSceneProps) {
           .filter(item => item.kind === 'node')
           .map(item => {
             const n = item.node;
-            const revealed =
-              overviewMode || revealedNodes.size === 0 || revealedNodes.has(n.type);
-            if (!revealed) return null;
+            // Overview: all nodes full color. Step: only cumulative revealed — no ghost leftovers.
+            if (!overviewMode && revealedNodes.size > 0 && !revealedNodes.has(n.type)) {
+              return null;
+            }
             const isActive = !overviewMode && activeNodes.size > 0 && activeNodes.has(n.type);
-            const dimmed =
-              overviewMode
-                ? activeNodes.size > 0 && !activeNodes.has(n.type)
-                : activeNodes.size > 0 && !activeNodes.has(n.type);
+            // Overview never dims. Step dims inactive-but-revealed only.
+            const dimmed = !overviewMode && activeNodes.size > 0 && !activeNodes.has(n.type);
             const heat = n.type === 'dlq' && isActive ? 0.85 : isActive ? 0.4 : 0;
             const enteredAt = enterAt.get(n.type);
             let enterLift = 0;
@@ -916,7 +930,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
               lang,
               heat,
               enterLift,
-              opacity: (dimmed ? (overviewMode ? 0.45 : 0.32) : 1) * enterOp,
+              opacity: (dimmed ? 0.38 : 1) * enterOp,
             });
           })}
 

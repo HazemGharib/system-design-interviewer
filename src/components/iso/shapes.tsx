@@ -28,6 +28,7 @@ import {
   roundedPolygonPath,
   shadowOffsetY,
   shadowOpacity,
+  silhouetteScreenAABB,
 } from './project';
 
 export type IsoShapeKind = 'block' | 'cylinder' | 'queue' | 'client' | 'monitor';
@@ -429,10 +430,11 @@ function clientShape(uid: string, gx: number, gy: number, lift: number, name: st
     .sort((a, b) => a.i - a.j - (b.i - b.j));
 
   const { lines, fontSize } = fitNameLines(name || 'Users', 90, 10.5, 10);
-  // Label at front-right of slab (reference: j(x1,y0)+22)
-  const labelAt = iso(gx + w, gy, 0);
+  // Label just below the platform silhouette — never floating away or over figures
+  const sil = silhouetteScreenAABB(gx, gy, w, d, slabH);
   const tw = Math.max(...lines.map(l => measureTextWidth(l, fontSize, 700))) + 18 + 15;
-  const pillY = labelAt.y + 22;
+  const labelAt = { x: sil.x + sil.w / 2, y: sil.y + sil.h + 8 };
+  const pillY = labelAt.y;
 
   return (
     <g key={uid} className="iso-node-shape">
@@ -590,10 +592,11 @@ export function renderFloorSlab(opts: {
   const { id, gx, gy, w, d, label, rtl } = opts;
   const h = 10;
   const geom = clayGeom(gx, gx + w, gy, gy + d, h, 8);
-  // Title pill on the front edge of the hugged slab (outside member footprints)
-  const title = iso(gx + w / 2, gy + d, 0);
+  // Title just below the platform silhouette so it never covers a member block
+  const sil = silhouetteScreenAABB(gx, gy, w, d, h);
+  const title = { x: sil.x + sil.w / 2, y: sil.y + sil.h + 8 };
   const tw = Math.min(200, measureTextWidth(label, PILL_FONT, 700) + 18);
-  const pillY = title.y + 12;
+  const pillY = title.y;
   return (
     <g key={id} className="iso-floor" data-floor-id={id}>
       {contactShadow(geom.sil, h, 0, 0.2)}

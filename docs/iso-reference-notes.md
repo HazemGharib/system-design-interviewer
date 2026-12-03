@@ -128,8 +128,11 @@ Ink / hard-shadow fill: `#211e1b` / `#1c1a17`. Scene paper feel: warm off-white 
 | Min zoom floor | Prefer `0.3` when content fits; allow down to **`0.12`** so Fit-all / focus never crop |
 | HUD dock pad `Tf` | `{ x: 10, top: 16, bottom: 10 }` |
 | Card clear pad `Ef` | `12` |
-| Initial view | **Fit all** (whole graph, centered) |
-| Step camera | Tween to active-node bounds (`move` 820ms, `inOut`); packets only on active links |
+| Initial view | Desktop: **Fit all** overview (full color, dark edges). Phone (≤500): **step/focus** (≥70px blocks); Fit all only via button |
+| Step camera | Tween to active-node bounds (`move` 820ms, `inOut`); packets only on active links; unrevealed nodes hidden |
+| Overview dim | **None** — full clay color + ink edges with arrows |
+| Floor hug | Member footprint bbox + **2** gu; floors must not overlap in grid or screen AABB |
+| Floor title | Below platform screen silhouette (never over a member) |
 
 ## Composition (v30)
 

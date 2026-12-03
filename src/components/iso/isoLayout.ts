@@ -59,17 +59,31 @@ export const FLOOR_PAD = 2;
 export function nodeScreenRect(n: IsoNode): Rect {
   const base = silhouetteScreenAABB(n.gx, n.gy, n.w, n.d, n.h);
   if (n.type === 'client') {
-    const front = iso(n.gx + n.w, n.gy, 0);
-    const pill: Rect = { x: front.x - 55, y: front.y + 10, w: 110, h: PILL_H + 12 };
+    // Matches clientShape: pill below platform silhouette
+    const pill: Rect = {
+      x: base.x + base.w / 2 - 55,
+      y: base.y + base.h + 8,
+      w: 110,
+      h: PILL_H + 8,
+    };
     return unionRect(base, pill);
   }
   return base;
 }
 
+/**
+ * Floor title sits just below the platform's screen silhouette (never over a block).
+ * Front-edge grid point can land on a front-row member in iso projection.
+ */
+export function floorPillAnchor(f: IsoFloor): { x: number; y: number } {
+  const sil = silhouetteScreenAABB(f.gx, f.gy, f.w, f.d, 10);
+  return { x: sil.x + sil.w / 2, y: sil.y + sil.h + 8 };
+}
+
 /** Front title pill only (not the whole floor body). */
 export function floorPillRect(f: IsoFloor): Rect {
-  const title = iso(f.gx + f.w / 2, f.gy + f.d, 0);
-  return { x: title.x - 72, y: title.y + 8, w: 144, h: PILL_H + 8 };
+  const at = floorPillAnchor(f);
+  return { x: at.x - 72, y: at.y, w: 144, h: PILL_H + 8 };
 }
 
 export function floorScreenRect(f: IsoFloor): Rect {
@@ -560,28 +574,51 @@ export function buildIsoScene(
     return f;
   });
 
-  // Separate overlapping floors; keep members glued
-  floors.sort((a, b) => a.gy - b.gy || a.gx - b.gx);
-  for (let i = 0; i < floors.length; i++) {
-    for (let j = i + 1; j < floors.length; j++) {
-      const a = floors[i];
-      const b = floors[j];
-      const overlapX = Math.min(a.gx + a.w, b.gx + b.w) - Math.max(a.gx, b.gx);
-      const overlapY = Math.min(a.gy + a.d, b.gy + b.d) - Math.max(a.gy, b.gy);
-      if (overlapX > 0.05 && overlapY > 0.05) {
-        const dy = overlapY + LAYOUT_GAP;
-        b.gy += dy;
-        for (const id of b.memberIds) {
-          const n = nodeMap.get(id);
-          if (n) {
-            n.gy += dy;
-            n.depth = painterKey(n.gx, n.gy);
+  // Separate floors until grid AND screen AABBs clear (iso diamonds overlap when only touching).
+  const separateFloors = () => {
+    floors.sort((a, b) => a.gy - b.gy || a.gx - b.gx);
+    for (let pass = 0; pass < 48; pass++) {
+      let moved = false;
+      for (let i = 0; i < floors.length; i++) {
+        for (let j = i + 1; j < floors.length; j++) {
+          const a = floors[i];
+          const b = floors[j];
+          const gridHit =
+            Math.min(a.gx + a.w, b.gx + b.w) - Math.max(a.gx, b.gx) > 0.05 &&
+            Math.min(a.gy + a.d, b.gy + b.d) - Math.max(a.gy, b.gy) > 0.05;
+          const screenHit = aabbOverlap(floorScreenRect(a), floorScreenRect(b), 12);
+          if (!gridHit && !screenHit) continue;
+          // Push along the axis with more room; prefer +gy then +gx
+          const pushGy = LAYOUT_GAP + 2;
+          const pushGx = LAYOUT_GAP + 2;
+          if (!vertical && screenHit && !gridHit) {
+            // Side-by-side iso clash — shift later floor further along +gx
+            b.gx += pushGx;
+            for (const id of b.memberIds) {
+              const n = nodeMap.get(id);
+              if (n) {
+                n.gx += pushGx;
+                n.depth = painterKey(n.gx, n.gy);
+              }
+            }
+          } else {
+            b.gy += pushGy;
+            for (const id of b.memberIds) {
+              const n = nodeMap.get(id);
+              if (n) {
+                n.gy += pushGy;
+                n.depth = painterKey(n.gx, n.gy);
+              }
+            }
           }
+          b.depth = painterKey(b.gx, b.gy) - 50;
+          moved = true;
         }
-        b.depth = painterKey(b.gx, b.gy) - 50;
       }
+      if (!moved) break;
     }
-  }
+  };
+  separateFloors();
 
   separateNodes(nodes);
 
@@ -607,15 +644,16 @@ export function buildIsoScene(
     const members = f.memberIds.map(id => nodeMap.get(id)).filter(Boolean) as IsoNode[];
     hugFloor(f, members);
   }
+  separateFloors();
 
-  // Keep foreign nodes clear of floor title pills (front edge)
+  // Keep foreign nodes clear of floor title pills (below silhouette)
   for (let pass = 0; pass < 8; pass++) {
     let moved = false;
     for (const f of floors) {
       const pill = floorPillRect(f);
       for (const n of nodes) {
         if (f.memberIds.includes(n.id)) continue;
-        if (!aabbOverlap(pill, nodeScreenRect(n), 2)) continue;
+        if (!aabbOverlap(pill, bodyRect(n), 2)) continue;
         n.gy = f.gy + f.d + LAYOUT_GAP;
         n.depth = painterKey(n.gx, n.gy);
         moved = true;
@@ -627,6 +665,7 @@ export function buildIsoScene(
       const members = f.memberIds.map(id => nodeMap.get(id)).filter(Boolean) as IsoNode[];
       hugFloor(f, members);
     }
+    separateFloors();
   }
 
   const isoEdges: IsoEdge[] = edges.map(e => {
@@ -662,6 +701,13 @@ export function findLayoutOverlaps(nodes: IsoNode[], floors: IsoFloor[] = []): s
       }
     }
   }
+  for (let i = 0; i < floors.length; i++) {
+    for (let j = i + 1; j < floors.length; j++) {
+      if (aabbOverlap(floorScreenRect(floors[i]), floorScreenRect(floors[j]), 0)) {
+        issues.push(`floor-overlap ${floors[i].id}↔${floors[j].id}`);
+      }
+    }
+  }
   for (const f of floors) {
     const pill = floorPillRect(f);
     for (const n of nodes) {
@@ -675,13 +721,8 @@ export function findLayoutOverlaps(nodes: IsoNode[], floors: IsoFloor[] = []): s
       ) {
         issues.push(`floor-body ${f.id}↔${n.id}`);
       }
-      // Title pill on the platform's own front edge may sit near members;
-      // only flag collisions with foreign non-client nodes (client has its own pill).
-      if (
-        !f.memberIds.includes(n.id) &&
-        n.type !== 'client' &&
-        aabbOverlap(pill, nodeScreenRect(n), 0)
-      ) {
+      // Title must not cover any node silhouette (including members).
+      if (aabbOverlap(pill, bodyRect(n), 0)) {
         issues.push(`floor-label ${f.id}↔${n.id}`);
       }
     }

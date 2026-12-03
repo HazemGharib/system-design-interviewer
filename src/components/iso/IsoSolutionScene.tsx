@@ -138,9 +138,11 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   const revealedNodes = revealedNodesProp ?? activeNodes;
   const revealedEdgeKeys = revealedEdgeKeysProp ?? activeEdgeKeys;
 
+  // Always pack left→right; phone uses step/focus camera rather than a vertical re-pack
+  // (vertical packing shoved the crowd into floors and blew out 390 focus bounds).
   const scene = useMemo(
-    () => buildIsoScene(blocks, containers, edges, { vertical: phone }),
-    [blocks, containers, edges, phone],
+    () => buildIsoScene(blocks, containers, edges, { vertical: false }),
+    [blocks, containers, edges],
   );
 
   const nodeById = useMemo(() => {

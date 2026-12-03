@@ -112,7 +112,7 @@ function bodyRect(n: IsoNode): Rect {
 
 /**
  * Push nodes until footprint + body-silhouette clear. Uses body AABB (not label
- * pills) so separation stays compact; label clearance is handled in packing gaps.
+ * pills) so separation stays compact; never moves `client` (crowd stays by hop).
  */
 export function separateNodes(nodes: IsoNode[], maxIters = 80): void {
   for (let iter = 0; iter < maxIters; iter++) {
@@ -131,9 +131,19 @@ export function separateNodes(nodes: IsoNode[], maxIters = 80): void {
         const overlapY =
           Math.min(a.gy + a.d + need, b.gy + b.d + need) - Math.max(a.gy, b.gy);
 
-        // Prefer moving the later-painted node; never jump more than need along one axis
-        const mover = painterKey(a.gx, a.gy) >= painterKey(b.gx, b.gy) ? a : b;
-        const other = mover === a ? b : a;
+        // Never displace the crowd platform — move the other node instead.
+        let mover: IsoNode;
+        let other: IsoNode;
+        if (a.type === 'client') {
+          mover = b;
+          other = a;
+        } else if (b.type === 'client') {
+          mover = a;
+          other = b;
+        } else {
+          mover = painterKey(a.gx, a.gy) >= painterKey(b.gx, b.gy) ? a : b;
+          other = mover === a ? b : a;
+        }
         const preferX = overlapX > 0 && (overlapX <= overlapY || overlapY <= 0);
 
         if (preferX) {
@@ -146,6 +156,18 @@ export function separateNodes(nodes: IsoNode[], maxIters = 80): void {
       }
     }
     if (!moved) break;
+  }
+}
+
+function snapClientBesideHop(nodes: IsoNode[], nodeMap: Map<string, IsoNode>, edges: WalkthroughEdge[]) {
+  for (const n of nodes) {
+    if (n.type !== 'client') continue;
+    const hopEdge = edges.find(e => e.fromId === n.id) || edges.find(e => e.fromType === 'client');
+    const hop = hopEdge ? nodeMap.get(hopEdge.toId) : null;
+    if (!hop) continue;
+    n.gx = hop.gx - n.w - AFTER_CLIENT_GAP;
+    n.gy = hop.gy + hop.d / 2 - n.d / 2;
+    n.depth = painterKey(n.gx, n.gy);
   }
 }
 
@@ -527,22 +549,9 @@ export function buildIsoScene(
 
   separateNodes(nodes);
 
-  // Keep Client immediately beside its first hop on the primary axis
-  for (const n of nodes) {
-    if (n.type !== 'client') continue;
-    const hopEdge = edges.find(e => e.fromId === n.id) || edges.find(e => e.fromType === 'client');
-    const hop = hopEdge ? nodeMap.get(hopEdge.toId) : null;
-    if (!hop) continue;
-    if (!vertical) {
-      n.gx = hop.gx - n.w - AFTER_CLIENT_GAP;
-      n.gy = hop.gy + hop.d / 2 - n.d / 2;
-    } else {
-      n.gy = hop.gy - n.d - AFTER_CLIENT_GAP;
-      n.gx = hop.gx + hop.w / 2 - n.w / 2;
-    }
-    n.depth = painterKey(n.gx, n.gy);
-  }
+  snapClientBesideHop(nodes, nodeMap, edges);
   separateNodes(nodes);
+  snapClientBesideHop(nodes, nodeMap, edges);
 
   const floors: IsoFloor[] = containers.map(c => {
     // Client has its own raised crowd platform — never hug it into a service floor.
@@ -625,7 +634,7 @@ export function buildIsoScene(
   // Keep foreign nodes out of floor footprints, then re-hug tightly
   for (const f of floors) {
     for (const n of nodes) {
-      if (f.memberIds.includes(n.id)) continue;
+      if (f.memberIds.includes(n.id) || n.type === 'client') continue;
       if (
         footprintsConflict(
           { gx: f.gx, gy: f.gy, w: f.w, d: f.d },
@@ -652,7 +661,7 @@ export function buildIsoScene(
     for (const f of floors) {
       const pill = floorPillRect(f);
       for (const n of nodes) {
-        if (f.memberIds.includes(n.id)) continue;
+        if (f.memberIds.includes(n.id) || n.type === 'client') continue;
         if (!aabbOverlap(pill, bodyRect(n), 2)) continue;
         n.gy = f.gy + f.d + LAYOUT_GAP;
         n.depth = painterKey(n.gx, n.gy);
@@ -667,6 +676,17 @@ export function buildIsoScene(
     }
     separateFloors();
   }
+
+  // Final client↔hop snap after floor pushes, then clear leftovers and re-hug.
+  snapClientBesideHop(nodes, nodeMap, edges);
+  separateNodes(nodes);
+  snapClientBesideHop(nodes, nodeMap, edges);
+  separateNodes(nodes);
+  for (const f of floors) {
+    const members = f.memberIds.map(id => nodeMap.get(id)).filter(Boolean) as IsoNode[];
+    hugFloor(f, members);
+  }
+  separateFloors();
 
   const isoEdges: IsoEdge[] = edges.map(e => {
     const a = nodeMap.get(e.fromId);

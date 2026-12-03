@@ -28,10 +28,11 @@ for (const id of ids) {
     report.push(`${id}: SKIP (no referenceLayout)`);
     continue;
   }
-  for (const orientation of ['horizontal', 'vertical'] as const) {
+  // App packs left→right for both desktop and phone (phone uses focus camera, not a vertical re-pack).
+  for (const orientation of ['horizontal'] as const) {
     const graph = layoutToWalkthroughGraph(raw.drawing, orientation, sizeOf);
     const scene = buildIsoScene(graph.blocks, graph.containers, graph.edges, {
-      vertical: orientation === 'vertical',
+      vertical: false,
     });
     const issues = findLayoutOverlaps(scene.nodes, scene.floors);
     const line = `${id} [${orientation}] nodes=${scene.nodes.length} floors=${scene.floors.length} gap≥${MIN_FOOTPRINT_GAP} → ${
@@ -49,6 +50,6 @@ for (const id of ids) {
 
 console.log('---');
 console.log(report.join('\n'));
-console.log(`iso-overlap: ${failures ? `${failures} failing layouts` : 'all clear'} (${ids.length} scenarios × 2 orientations)`);
+console.log(`iso-overlap: ${failures ? `${failures} failing layouts` : 'all clear'} (${ids.length} scenarios)`);
 assert.equal(failures, 0, `${failures} iso layout(s) have overlaps`);
 console.log('test-iso-overlap: ok');

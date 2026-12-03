@@ -56,9 +56,10 @@ for (const id of ids) {
     { name: '1280', ...DESKTOP, phone: false },
     { name: '390', ...PHONE, phone: true },
   ] as const) {
-    const graph = layoutToWalkthroughGraph(raw.drawing, frame.phone ? 'vertical' : 'horizontal', sizeOf);
+    // Match the app: always L→R pack; phone differs only in camera/focus.
+    const graph = layoutToWalkthroughGraph(raw.drawing, 'horizontal', sizeOf);
     const scene = buildIsoScene(graph.blocks, graph.containers, graph.edges, {
-      vertical: frame.phone,
+      vertical: false,
     });
 
     const allEdgePts: { x: number; y: number }[] = [];

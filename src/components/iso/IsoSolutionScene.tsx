@@ -17,9 +17,11 @@ import {
 import {
   buildIsoScene,
   computeFitViewBox,
+  FLOOR_PAD,
   floorScreenRect,
   nodeScreenRect,
   sceneContentBounds,
+  type IsoFloor,
   type IsoNode,
   type Rect,
 } from './isoLayout';
@@ -815,19 +817,28 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         {sortedPaint
           .filter(item => item.kind === 'floor')
           .map(item => {
-            const f = item.floor;
-            const membersRevealed = f.memberIds.some(id => {
-              const n = nodeById.get(id);
-              return n && revealedNodes.has(n.type);
-            });
-            // Fit-all overview paints every platform; step mode only revealed members.
-            if (!overviewMode && !membersRevealed && revealedNodes.size > 0) return null;
+            const f = item.floor as IsoFloor;
+            const visibleMembers = f.memberIds
+              .map(id => nodeById.get(id))
+              .filter((n): n is IsoNode => !!n && (overviewMode || revealedNodes.has(n.type)));
+            if (!visibleMembers.length) return null;
+            // Step mode: hug only currently-visible members so empty slab doesn't dominate.
+            let gx = f.gx;
+            let gy = f.gy;
+            let w = f.w;
+            let d = f.d;
+            if (!overviewMode) {
+              gx = Math.min(...visibleMembers.map(m => m.gx)) - FLOOR_PAD;
+              gy = Math.min(...visibleMembers.map(m => m.gy)) - FLOOR_PAD;
+              w = Math.max(...visibleMembers.map(m => m.gx + m.w)) + FLOOR_PAD - gx;
+              d = Math.max(...visibleMembers.map(m => m.gy + m.d)) + FLOOR_PAD - gy;
+            }
             return renderFloorSlab({
               id: f.id,
-              gx: f.gx,
-              gy: f.gy,
-              w: f.w,
-              d: f.d,
+              gx,
+              gy,
+              w,
+              d,
               label: resolveContainerLabel(f.label, lang),
               rtl,
             });

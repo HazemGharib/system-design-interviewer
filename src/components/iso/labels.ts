@@ -16,6 +16,7 @@ export type IsoLabel = {
   w: number;
   h: number;
   kind?: 'edge' | 'floor' | 'alert';
+  fontSize?: number;
 };
 
 const cache = new Map<string, number>();
@@ -43,11 +44,44 @@ function overlaps(
   );
 }
 
+function samplePath(pts: IsoPt[], count = 14): IsoPt[] {
+  if (!pts.length) return [];
+  if (pts.length === 1) return [pts[0]];
+  const lens: number[] = [0];
+  for (let i = 1; i < pts.length; i++) {
+    const dx = pts[i].x - pts[i - 1].x;
+    const dy = pts[i].y - pts[i - 1].y;
+    lens.push(lens[i - 1] + Math.hypot(dx, dy));
+  }
+  const total = lens[lens.length - 1] || 1;
+  const out: IsoPt[] = [];
+  for (let i = 0; i < count; i++) {
+    // Prefer the open middle of the edge — skip endpoints near block faces.
+    const t = (i + 1) / (count + 1);
+    const target = total * t;
+    let j = 1;
+    while (j < lens.length && lens[j] < target) j++;
+    const a = pts[j - 1];
+    const b = pts[Math.min(j, pts.length - 1)];
+    const seg = lens[j] - lens[j - 1] || 1;
+    const u = (target - lens[j - 1]) / seg;
+    out.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u });
+  }
+  return out;
+}
+
 /**
- * Place edge-label pills with collision resolution against node boxes and each other.
+ * Place edge-label pills on the edge segment, colliding with block silhouettes,
+ * on-block name text, floors, and each other — never covering a block name.
  */
 export function placeLabels(
-  candidates: { id: string; text: string; prefer: IsoPt; kind?: IsoLabel['kind'] }[],
+  candidates: {
+    id: string;
+    text: string;
+    prefer?: IsoPt;
+    path?: IsoPt[];
+    kind?: IsoLabel['kind'];
+  }[],
   obstacles: { x: number; y: number; w: number; h: number }[],
 ): IsoLabel[] {
   const placed: IsoLabel[] = [];
@@ -58,50 +92,81 @@ export function placeLabels(
     const w = measurePillWidth(c.text);
     const hits = (lx: number, ly: number) => {
       const box = { x: lx, y: ly, w, h };
-      return obstacles.some(o => overlaps(box, o)) || placed.some(p => overlaps(box, p));
+      return obstacles.some(o => overlaps(box, o, 6)) || placed.some(p => overlaps(box, p, 4));
     };
 
-    // Stay close to the edge midpoint — prefer small offsets over floating away.
-    let x = c.prefer.x - w / 2;
-    let y = c.prefer.y - h / 2 - 10;
-    if (hits(x, y)) {
-      let found = false;
-      const pushes = [8, 14, 20, 28, 36, 46];
-      const dirs = [
-        [0, -1],
-        [0, 1],
-        [1, 0],
-        [-1, 0],
-        [1, -1],
-        [-1, -1],
-        [1, 1],
-        [-1, 1],
-      ];
-      outer: for (const push of pushes) {
-        for (const [dx, dy] of dirs) {
-          const tx = c.prefer.x - w / 2 + dx * push;
-          const ty = c.prefer.y - h / 2 - 10 + dy * push;
-          if (!hits(tx, ty)) {
-            x = tx;
-            y = ty;
-            found = true;
-            break outer;
+    const anchors = c.path?.length
+      ? samplePath(c.path, 16)
+      : c.prefer
+        ? [c.prefer]
+        : [];
+    if (!anchors.length) continue;
+
+    // Perpendicular-ish offsets so the pill sits beside the stroke, not on a face.
+    const offsets: [number, number][] = [
+      [0, -14],
+      [0, 14],
+      [0, -22],
+      [0, 22],
+      [12, -12],
+      [-12, -12],
+      [12, 12],
+      [-12, 12],
+      [0, -30],
+      [0, 30],
+      [18, 0],
+      [-18, 0],
+    ];
+
+    let best: { x: number; y: number; score: number } | null = null;
+    // Score: prefer mid-path anchors + small offset.
+    for (let ai = 0; ai < anchors.length; ai++) {
+      const a = anchors[ai];
+      const midBias = 1 - Math.abs(ai / (anchors.length - 1 || 1) - 0.5) * 2;
+      for (const [ox, oy] of offsets) {
+        const x = a.x - w / 2 + ox;
+        const y = a.y - h / 2 + oy;
+        if (hits(x, y)) continue;
+        const score = midBias * 10 - Math.hypot(ox, oy) * 0.05;
+        if (!best || score > best.score) best = { x, y, score };
+      }
+    }
+
+    if (!best) {
+      // Last resort: walk further off the path mid without landing on obstacles.
+      const mid = anchors[Math.floor(anchors.length / 2)];
+      for (let push = 8; push <= 80 && !best; push += 8) {
+        for (const [dx, dy] of [
+          [0, -1],
+          [0, 1],
+          [1, 0],
+          [-1, 0],
+          [1, -1],
+          [-1, -1],
+          [1, 1],
+          [-1, 1],
+        ] as const) {
+          const x = mid.x - w / 2 + dx * push;
+          const y = mid.y - h / 2 + dy * push;
+          if (!hits(x, y)) {
+            best = { x, y, score: -push };
+            break;
           }
         }
       }
-      if (!found) {
-        // Last resort: keep near prefer, nudge slightly rather than flying off
-        x = c.prefer.x - w / 2;
-        y = c.prefer.y - h / 2 - 10;
+      if (!best) {
+        best = { x: mid.x - w / 2, y: mid.y - h / 2 - 36, score: -999 };
       }
     }
-    placed.push({ id: c.id, text: c.text, x, y, w, h, kind: c.kind });
+
+    placed.push({ id: c.id, text: c.text, x: best.x, y: best.y, w, h, kind: c.kind });
   }
   return placed;
 }
 
 /** Hard shadow y+2, rx=10.5 — reference pill geometry. */
-export function pillProps(label: IsoLabel) {
+export function pillProps(label: IsoLabel, fontSize = PILL_FONT) {
+  const fs = label.fontSize ?? fontSize;
   return {
     shadow: {
       x: label.x,
@@ -119,6 +184,7 @@ export function pillProps(label: IsoLabel) {
       rx: PILL_RX,
     },
     textX: label.x + label.w / 2,
-    textY: label.y + label.h / 2 + PILL_FONT * 0.36,
+    textY: label.y + label.h / 2 + fs * 0.36,
+    fontSize: fs,
   };
 }

@@ -588,14 +588,18 @@ export function renderFloorSlab(opts: {
   d: number;
   label: string;
   rtl: boolean;
+  fontScale?: number;
 }): ReactNode {
   const { id, gx, gy, w, d, label, rtl } = opts;
+  const fontScale = opts.fontScale ?? 1;
+  const fontSize = PILL_FONT * fontScale;
+  const pillH = PILL_H * fontScale;
   const h = 10;
   const geom = clayGeom(gx, gx + w, gy, gy + d, h, 8);
   // Title just below the platform silhouette so it never covers a member block
   const sil = silhouetteScreenAABB(gx, gy, w, d, h);
   const title = { x: sil.x + sil.w / 2, y: sil.y + sil.h + 8 };
-  const tw = Math.min(200, measureTextWidth(label, PILL_FONT, 700) + 18);
+  const tw = label ? Math.min(220 * fontScale, measureTextWidth(label, fontSize, 700) + 18 * fontScale) : 0;
   const pillY = title.y;
   return (
     <g key={id} className="iso-floor" data-floor-id={id}>
@@ -614,40 +618,42 @@ export function renderFloorSlab(opts: {
       <path d={geom.right} fill="#3a2a14" opacity={0.05} />
       <path d={geom.top} fill={`url(#floor-${id}-top)`} />
       <path d={geom.sil} fill="none" stroke="#3b3631" strokeWidth={1.5} strokeLinejoin="round" />
-      <g className="pill">
-        <rect
-          x={title.x - tw / 2}
-          y={pillY + PILL_SHADOW_DY}
-          width={tw}
-          height={PILL_H}
-          rx={PILL_RX}
-          fill={OUTLINE_HARD}
-        />
-        <rect
-          x={title.x - tw / 2}
-          y={pillY}
-          width={tw}
-          height={PILL_H}
-          rx={PILL_RX}
-          fill="#fbf6ef"
-          stroke={OUTLINE}
-          strokeWidth={PILL_STROKE_W}
-        />
-        <text
-          x={title.x}
-          y={pillY + PILL_H / 2 + PILL_FONT * 0.36}
-          textAnchor="middle"
-          fontSize={PILL_FONT}
-          fontWeight={700}
-          fontFamily='ui-sans-serif, system-ui, "Segoe UI", "Noto Sans Arabic", sans-serif'
-          fill={OUTLINE}
-          direction={rtl ? 'rtl' : 'ltr'}
-          unicodeBidi="isolate"
-          style={{ pointerEvents: 'none' }}
-        >
-          {label}
-        </text>
-      </g>
+      {label ? (
+        <g className="pill">
+          <rect
+            x={title.x - tw / 2}
+            y={pillY + PILL_SHADOW_DY}
+            width={tw}
+            height={pillH}
+            rx={PILL_RX * fontScale}
+            fill={OUTLINE_HARD}
+          />
+          <rect
+            x={title.x - tw / 2}
+            y={pillY}
+            width={tw}
+            height={pillH}
+            rx={PILL_RX * fontScale}
+            fill="#fbf6ef"
+            stroke={OUTLINE}
+            strokeWidth={PILL_STROKE_W}
+          />
+          <text
+            x={title.x}
+            y={pillY + pillH / 2 + fontSize * 0.36}
+            textAnchor="middle"
+            fontSize={fontSize}
+            fontWeight={700}
+            fontFamily='ui-sans-serif, system-ui, "Segoe UI", "Noto Sans Arabic", sans-serif'
+            fill={OUTLINE}
+            direction={rtl ? 'rtl' : 'ltr'}
+            unicodeBidi="isolate"
+            style={{ pointerEvents: 'none' }}
+          >
+            {label}
+          </text>
+        </g>
+      ) : null}
     </g>
   );
 }

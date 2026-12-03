@@ -19,6 +19,7 @@ import {
   computeFitViewBox,
   FLOOR_PAD,
   floorScreenRect,
+  namePlateRect,
   nodeScreenRect,
   sceneContentBounds,
   type IsoFloor,
@@ -26,7 +27,7 @@ import {
   type Rect,
 } from './isoLayout';
 import { buildScreenEdgePath, pathLengthApprox, roundedPolylinePath } from './isoEdges';
-import { placeLabels, pillProps, type IsoLabel } from './labels';
+import { measurePillWidth, placeLabels, pillProps, type IsoLabel } from './labels';
 import {
   ACTIVE_LIFT,
   EDGE_STROKE_W,
@@ -34,12 +35,15 @@ import {
   GRID_STROKE,
   GRID_STROKE_OPACITY,
   GRID_STROKE_W,
+  MAX_NODE_SCREEN_W,
   MAX_ZOOM,
   MIN_NODE_SCREEN_W,
   MIN_NODE_SCREEN_W_PHONE,
+  MIN_OVERVIEW_PILL_PX,
   NODE_H,
   OUTLINE,
   PILL_FONT,
+  PILL_H,
   PILL_STROKE_W,
   SCENE_BG,
   SHADOW_BLUR,
@@ -191,6 +195,8 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   const [nowMs, setNowMs] = useState(0);
   /** Desktop may start overview; phone (390) always starts step/focus. */
   const [overviewMode, setOverviewMode] = useState(() => !phone);
+  /** SVG font multiplier so overview pills stay ≥ MIN_OVERVIEW_PILL_PX on screen. */
+  const [labelScale, setLabelScale] = useState(1);
 
   const allBounds = useMemo(() => {
     const edgePts: { x: number; y: number }[] = [];
@@ -198,11 +204,50 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     return sceneContentBounds(scene.nodes, scene.floors, edgePts, FIT_SIDE_PAD, ACTIVE_LIFT);
   }, [scene, edgeScreen]);
 
+  // Edge labels first so focusBounds can keep them inside the frame.
+  const labels: IsoLabel[] = useMemo(() => {
+    const obstacles: { x: number; y: number; w: number; h: number }[] = [];
+    for (const n of scene.nodes) {
+      const r = nodeScreenRect(n);
+      obstacles.push({ x: r.x - 6, y: r.y - 6, w: r.w + 12, h: r.h + 12 });
+      const name = namePlateRect(n);
+      obstacles.push({ x: name.x - 4, y: name.y - 4, w: name.w + 8, h: name.h + 8 });
+    }
+    for (const f of scene.floors) {
+      obstacles.push(floorScreenRect(f));
+    }
+    const candidates: {
+      id: string;
+      text: string;
+      prefer?: { x: number; y: number };
+      path?: { x: number; y: number }[];
+      kind?: IsoLabel['kind'];
+    }[] = [];
+    for (const e of scene.isoEdges) {
+      const active =
+        activeEdgeKeys.has(e.key) ||
+        (packet && e.fromType === packet.from && e.toType === packet.to);
+      if (!active || !e.label) continue;
+      const sc = edgeScreen.get(e.id);
+      if (!sc?.pts.length) continue;
+      const mid = sc.pts[Math.floor((sc.pts.length - 1) / 2)];
+      candidates.push({
+        id: `e-${e.id}`,
+        text: localizedText(e.label, lang),
+        prefer: { x: mid.x, y: mid.y },
+        path: sc.pts,
+        kind: 'edge',
+      });
+    }
+    return placeLabels(candidates, obstacles);
+  }, [scene, lang, activeEdgeKeys, packet, edgeScreen]);
+
   const focusBounds = useMemo(() => {
     const active = scene.nodes.filter(n => activeNodes.has(n.type));
     const list = active.length ? active : scene.nodes.filter(n => revealedNodes.has(n.type));
     const useList = list.length ? list : scene.nodes;
     const pts: { x: number; y: number }[] = [];
+    const pad = FIT_SIDE_PAD + 12;
     for (const n of useList) pts.push(...nodeScreenPts(n, ACTIVE_LIFT));
     for (const f of scene.floors) {
       const visible = f.memberIds
@@ -222,18 +267,21 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       const sc = edgeScreen.get(e.id);
       if (sc) pts.push(...sc.pts);
     }
+    for (const lab of labels) {
+      pts.push({ x: lab.x, y: lab.y }, { x: lab.x + lab.w, y: lab.y + lab.h });
+    }
     if (!pts.length) return allBounds;
-    const minX = Math.min(...pts.map(p => p.x)) - FIT_SIDE_PAD;
-    const minY = Math.min(...pts.map(p => p.y)) - FIT_SIDE_PAD;
-    const maxX = Math.max(...pts.map(p => p.x)) + FIT_SIDE_PAD;
-    const maxY = Math.max(...pts.map(p => p.y)) + FIT_SIDE_PAD;
+    const minX = Math.min(...pts.map(p => p.x)) - pad;
+    const minY = Math.min(...pts.map(p => p.y)) - pad;
+    const maxX = Math.max(...pts.map(p => p.x)) + pad;
+    const maxY = Math.max(...pts.map(p => p.y)) + pad;
     return {
       x: minX,
       y: minY,
       w: Math.max(120, maxX - minX),
       h: Math.max(120, maxY - minY),
     } satisfies Rect;
-  }, [scene, activeNodes, activeEdgeKeys, revealedNodes, edgeScreen, allBounds, nodeById]);
+  }, [scene, activeNodes, activeEdgeKeys, revealedNodes, edgeScreen, allBounds, nodeById, labels]);
 
   const applyCamera = useCallback(
     (target: ViewBox | null, animate: boolean, overview = false, camDelay = 0) => {
@@ -242,19 +290,28 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       const vw = Math.max(220, rect.width);
       let maxH = phone
         ? Math.min(520, window.innerHeight * 0.58)
-        : Math.min(960, Math.max(520, window.innerHeight * 0.72));
+        : Math.min(1100, Math.max(520, window.innerHeight * 0.78));
       const minH = phone ? 320 : 460;
       const isOverview = overview || forceFitAll.current;
       const minPx = phone ? MIN_NODE_SCREEN_W_PHONE : MIN_NODE_SCREEN_W;
+      const maxPx = phone ? undefined : MAX_NODE_SCREEN_W;
+      const sidePad = isOverview ? FIT_SIDE_PAD : FIT_SIDE_PAD + 10;
 
       // Prefer a wrap height that lets focus targets hit readable size without cropping.
       if (!isOverview) {
         const nodeIsoW = 14 * 8;
-        const want = minPx / nodeIsoW;
-        const heightForReadable = Math.ceil(target.h * want + FIT_SIDE_PAD * 2) + 24;
-        if (target.w * want <= vw - FIT_SIDE_PAD * 2) {
-          maxH = Math.max(maxH, Math.min(960, heightForReadable));
+        // Aim near the mid of [minPx, maxPx] without exceeding the max-node cap.
+        const wantPx = maxPx ? Math.min(maxPx, Math.max(minPx, 120)) : minPx;
+        const want = wantPx / nodeIsoW;
+        const heightForReadable = Math.ceil(target.h * want + sidePad * 2) + 24;
+        if (target.w * want <= vw - sidePad * 2) {
+          maxH = Math.max(maxH, Math.min(1100, heightForReadable));
         }
+      } else {
+        // Dense overview: grow canvas height so scale (and pills) stay readable when height-bound.
+        const needScale = MIN_OVERVIEW_PILL_PX / PILL_FONT;
+        const heightForPills = Math.ceil(target.h * needScale + sidePad * 2) + 32;
+        maxH = Math.max(maxH, Math.min(1100, heightForPills));
       }
 
       const usedH = Math.ceil(
@@ -263,8 +320,13 @@ export function IsoSolutionScene(props: IsoSceneProps) {
           Math.min(
             maxH,
             target.h *
-              Math.min(MAX_ZOOM, (vw - FIT_SIDE_PAD * 2) / target.w, (maxH - FIT_SIDE_PAD * 2) / target.h) +
-              FIT_SIDE_PAD * 2,
+              Math.min(
+                MAX_ZOOM,
+                maxPx ? maxPx / (14 * 8) : MAX_ZOOM,
+                (vw - sidePad * 2) / target.w,
+                (maxH - sidePad * 2) / target.h,
+              ) +
+              sidePad * 2,
           ),
         ),
       );
@@ -273,9 +335,10 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       const refit = computeFitViewBox(target, vw, usedH, {
         overview: isOverview,
         phone,
-        sidePad: FIT_SIDE_PAD,
+        sidePad,
         maxZoom: MAX_ZOOM,
         minNodePx: isOverview ? undefined : minPx,
+        maxNodePx: isOverview ? undefined : maxPx,
       });
       const zoom = userCam.current.zoom;
       const next: ViewBox = {
@@ -284,6 +347,14 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         w: refit.viewBox.w / zoom,
         h: refit.viewBox.h / zoom,
       };
+      // Overview: if width-bound keeps pills tiny, enlarge SVG font to hit the floor.
+      const screenScale = vw / next.w;
+      const pillPx = PILL_FONT * screenScale;
+      if (isOverview && pillPx < MIN_OVERVIEW_PILL_PX - 0.1) {
+        setLabelScale(MIN_OVERVIEW_PILL_PX / Math.max(0.01, pillPx));
+      } else {
+        setLabelScale(1);
+      }
       vbTarget.current = next;
       if (!animate || reducedMotion) {
         vbFrom.current = next;
@@ -397,35 +468,6 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       requestAnimationFrame(tick);
     }
   }, [revealedNodes, reducedMotion]);
-
-  // Edge labels only (node names live on the blocks)
-  const labels: IsoLabel[] = useMemo(() => {
-    const obstacles: { x: number; y: number; w: number; h: number }[] = [];
-    for (const n of scene.nodes) {
-      const r = nodeScreenRect(n);
-      obstacles.push({ x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 });
-    }
-    for (const f of scene.floors) {
-      obstacles.push(floorScreenRect(f));
-    }
-    const candidates: { id: string; text: string; prefer: { x: number; y: number }; kind?: IsoLabel['kind'] }[] = [];
-    for (const e of scene.isoEdges) {
-      const active =
-        activeEdgeKeys.has(e.key) ||
-        (packet && e.fromType === packet.from && e.toType === packet.to);
-      if (!active || !e.label) continue;
-      const sc = edgeScreen.get(e.id);
-      if (!sc?.pts.length) continue;
-      const mid = sc.pts[Math.floor((sc.pts.length - 1) / 2)];
-      candidates.push({
-        id: `e-${e.id}`,
-        text: localizedText(e.label, lang),
-        prefer: { x: mid.x, y: mid.y },
-        kind: 'edge',
-      });
-    }
-    return placeLabels(candidates, obstacles);
-  }, [scene, lang, activeNodes, activeEdgeKeys, packet, edgeScreen]);
 
   const grid = useMemo(() => {
     if (!allBounds) return null;
@@ -863,6 +905,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
               d,
               label: resolveContainerLabel(f.label, lang),
               rtl,
+              fontScale: overviewMode ? labelScale : 1,
             });
           })}
 
@@ -960,7 +1003,17 @@ export function IsoSolutionScene(props: IsoSceneProps) {
 
         <g className="iso-labels">
           {labels.map(label => {
-            const p = pillProps(label);
+            const fs = (overviewMode ? labelScale : 1) * PILL_FONT;
+            const scaled: IsoLabel = {
+              ...label,
+              w: measurePillWidth(label.text, fs),
+              h: PILL_H * (overviewMode ? labelScale : 1),
+              fontSize: fs,
+              // Keep center when scaling up in overview
+              x: label.x + label.w / 2 - measurePillWidth(label.text, fs) / 2,
+              y: label.y + label.h / 2 - (PILL_H * (overviewMode ? labelScale : 1)) / 2,
+            };
+            const p = pillProps(scaled, fs);
             return (
               <g key={label.id} className="pill">
                 <rect {...p.shadow} />
@@ -969,7 +1022,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
                   x={p.textX}
                   y={p.textY}
                   textAnchor="middle"
-                  fontSize={PILL_FONT}
+                  fontSize={fs}
                   fontWeight={700}
                   fontFamily='ui-sans-serif, system-ui, "Segoe UI", "Noto Sans Arabic", sans-serif'
                   fill={OUTLINE}

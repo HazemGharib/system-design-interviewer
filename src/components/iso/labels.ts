@@ -1,5 +1,12 @@
 import { measureTextWidth } from '../../interactive/drawingGeom';
-import type { IsoPt } from './project';
+import {
+  OUTLINE_HARD,
+  PILL_FONT,
+  PILL_H,
+  PILL_RX,
+  PILL_SHADOW_DY,
+  type IsoPt,
+} from './project';
 
 export type IsoLabel = {
   id: string;
@@ -13,11 +20,12 @@ export type IsoLabel = {
 
 const cache = new Map<string, number>();
 
-export function measurePillWidth(text: string, fontSize = 11, weight = 700): number {
+/** Width = textWidth + 18 (+15 icon) — matches reference pill padding. */
+export function measurePillWidth(text: string, fontSize = PILL_FONT, weight = 700): number {
   const key = `${weight}|${fontSize}|${text}`;
   const hit = cache.get(key);
   if (hit != null) return hit;
-  const w = Math.ceil(measureTextWidth(text, fontSize, weight) + 20);
+  const w = Math.ceil(measureTextWidth(text, fontSize, weight) + 18);
   cache.set(key, w);
   return w;
 }
@@ -36,15 +44,14 @@ function overlaps(
 }
 
 /**
- * Place edge-label pills with real collision resolution against node boxes and each other.
- * Guarantees no overlaps by sweeping offsets until free or falling back far off-edge.
+ * Place edge-label pills with collision resolution against node boxes and each other.
  */
 export function placeLabels(
   candidates: { id: string; text: string; prefer: IsoPt; kind?: IsoLabel['kind'] }[],
   obstacles: { x: number; y: number; w: number; h: number }[],
 ): IsoLabel[] {
   const placed: IsoLabel[] = [];
-  const h = 20;
+  const h = PILL_H;
 
   for (const c of candidates) {
     if (!c.text) continue;
@@ -82,10 +89,8 @@ export function placeLabels(
         }
       }
       if (!found) {
-        // Last resort: park far above
         x = c.prefer.x - w / 2;
         y = c.prefer.y - h / 2 - 120;
-        // If still colliding, nudge horizontally until free
         for (let i = 0; i < 20 && hits(x, y); i++) {
           x += (i % 2 === 0 ? 1 : -1) * (18 + i * 6);
         }
@@ -96,24 +101,25 @@ export function placeLabels(
   return placed;
 }
 
+/** Hard shadow y+2, rx=10.5 — reference pill geometry. */
 export function pillProps(label: IsoLabel) {
-  const shadowOff = 2.75;
   return {
     shadow: {
-      x: label.x + shadowOff,
-      y: label.y + shadowOff,
+      x: label.x,
+      y: label.y + PILL_SHADOW_DY,
       width: label.w,
       height: label.h,
-      rx: label.h / 2,
+      rx: PILL_RX,
+      fill: OUTLINE_HARD,
     },
     body: {
       x: label.x,
       y: label.y,
       width: label.w,
       height: label.h,
-      rx: label.h / 2,
+      rx: PILL_RX,
     },
     textX: label.x + label.w / 2,
-    textY: label.y + label.h / 2 + 0.5,
+    textY: label.y + label.h / 2 + PILL_FONT * 0.36,
   };
 }

@@ -26,15 +26,13 @@ export type IsoEdge = WalkthroughEdge & {
 };
 
 export type IsoLayoutOpts = {
-  /** Phone: stack layers vertically (layer → gy) for legibility. */
   vertical?: boolean;
 };
 
 /**
- * Map layered walkthrough blocks onto a generous isometric grid.
- * Desktop: layer → gx (left→right), index → gy
- * Phone vertical: layer → gy (top→bottom), index → gx
- * Container bands never overlap.
+ * Generous grid: layer → gx (or gy on phone), index → cross axis.
+ * Stride = footprint + 4 so blocks never overlap.
+ * Container bands separated so floors never overlap.
  */
 export function buildIsoScene(
   blocks: WalkthroughBlock[],
@@ -59,7 +57,6 @@ export function buildIsoScene(
   containerOrder.forEach((id, i) => bandOf.set(id, i));
   const unassignedBand = containerOrder.length;
 
-  // Band packing along the "cross" axis so containers stay separate
   const bandRowBase: number[] = [];
   let rowCursor = 0;
   for (let band = 0; band <= unassignedBand; band++) {
@@ -75,7 +72,8 @@ export function buildIsoScene(
     }
     const h = Math.max(1, ...perCol.values(), 1);
     bandRowBase.push(rowCursor);
-    rowCursor += h + 1.6; // generous band gap
+    // One empty row between container bands (stride already = footprint + gap)
+    rowCursor += h + (band < unassignedBand ? 1 : 0);
   }
 
   const colCounters = new Map<string, number>();
@@ -95,7 +93,6 @@ export function buildIsoScene(
     let gx: number;
     let gy: number;
     if (vertical) {
-      // Phone: flow top→bottom by layer; cross axis is horizontal
       gx = cross * COL_STRIDE;
       gy = layer * ROW_STRIDE;
     } else {
@@ -128,8 +125,7 @@ export function buildIsoScene(
         depth: -999,
       };
     }
-    // Tight pad — thin raised platform under members only (not a huge diamond)
-    const pad = 0.45;
+    const pad = 1.0;
     const minX = Math.min(...members.map(m => m.gx)) - pad;
     const minY = Math.min(...members.map(m => m.gy)) - pad;
     const maxX = Math.max(...members.map(m => m.gx + NODE_W)) + pad;
@@ -142,19 +138,19 @@ export function buildIsoScene(
       w: maxX - minX,
       d: maxY - minY,
       memberIds: c.memberIds,
-      depth: painterKey(minX, minY) - 20,
+      depth: painterKey(minX, minY) - 50,
     };
   });
 
-  // Separate overlapping floors along gy
+  // Separate overlapping floors along gy (full stride)
   floors.sort((a, b) => a.gy - b.gy || a.gx - b.gx);
   for (let i = 1; i < floors.length; i++) {
     const prev = floors[i - 1];
     const cur = floors[i];
     const overlapX = Math.min(prev.gx + prev.w, cur.gx + cur.w) - Math.max(prev.gx, cur.gx);
     const overlapY = Math.min(prev.gy + prev.d, cur.gy + cur.d) - Math.max(prev.gy, cur.gy);
-    if (overlapX > 0.1 && overlapY > 0.1) {
-      const dy = overlapY + 1.4;
+    if (overlapX > 0.05 && overlapY > 0.05) {
+      const dy = overlapY + 2.5;
       cur.gy += dy;
       for (const id of cur.memberIds) {
         const n = nodeMap.get(id);
@@ -163,7 +159,7 @@ export function buildIsoScene(
           n.depth = painterKey(n.gx, n.gy);
         }
       }
-      cur.depth = painterKey(cur.gx, cur.gy) - 20;
+      cur.depth = painterKey(cur.gx, cur.gy) - 50;
     }
   }
 
@@ -176,12 +172,18 @@ export function buildIsoScene(
       const ay = a.gy + NODE_D / 2;
       const bx = b.gx + NODE_W / 2;
       const by = b.gy + NODE_D / 2;
-      if (Math.abs(ax - bx) < 0.05 || Math.abs(ay - by) < 0.05) {
+      const dx = bx - ax;
+      const dy = by - ay;
+      // Prefer single-axis when nearly aligned; else ONE bend (2 segments)
+      if (Math.abs(dx) < NODE_W * 0.15) {
+        gridPath.push({ x: ax, y: ay }, { x: bx, y: by });
+      } else if (Math.abs(dy) < NODE_D * 0.15) {
         gridPath.push({ x: ax, y: ay }, { x: bx, y: by });
       } else if (vertical) {
-        // Prefer vertical-then-horizontal on phones
+        // vertical layout: prefer y then x (1 bend)
         gridPath.push({ x: ax, y: ay }, { x: ax, y: by }, { x: bx, y: by });
       } else {
+        // desktop L→R: prefer x then y (1 bend) — shorter stray diagonals
         gridPath.push({ x: ax, y: ay }, { x: bx, y: ay }, { x: bx, y: by });
       }
     }

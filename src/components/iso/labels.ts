@@ -95,8 +95,8 @@ export function placeLabels(
     const hitCount = (lx: number, ly: number) => {
       const box = boxAt(lx, ly);
       let n = 0;
-      for (const o of obstacles) if (overlaps(box, o, 8)) n++;
-      for (const p of placed) if (overlaps(box, p, 4)) n++;
+      for (const o of obstacles) if (overlaps(box, o, 14)) n++;
+      for (const p of placed) if (overlaps(box, p, 6)) n++;
       return n;
     };
 
@@ -109,8 +109,8 @@ export function placeLabels(
 
     // Prefer below the stroke (screen +Y) — above lands on block top faces / names.
     const offsets: [number, number][] = [];
-    for (const oy of [18, 26, 34, 42, 52, 64, 78, -20, -28, -36]) {
-      offsets.push([0, oy], [16, oy], [-16, oy], [28, oy], [-28, oy]);
+    for (const oy of [22, 30, 38, 48, 60, 74, 90, 110, -24, -34, -48]) {
+      offsets.push([0, oy], [18, oy], [-18, oy], [32, oy], [-32, oy], [48, oy], [-48, oy]);
     }
 
     let best: { x: number; y: number; score: number } | null = null;

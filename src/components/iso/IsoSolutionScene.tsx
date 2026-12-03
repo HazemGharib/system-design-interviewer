@@ -185,6 +185,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   const prevRevealed = useRef<Set<string>>(new Set());
   const [enterAt, setEnterAt] = useState<Map<string, number>>(() => new Map());
   const [nowMs, setNowMs] = useState(0);
+  const [overviewMode, setOverviewMode] = useState(true);
 
   const allBounds = useMemo(() => {
     const edgePts: { x: number; y: number }[] = [];
@@ -292,6 +293,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   const fitAll = useCallback(() => {
     userCam.current = { panX: 0, panY: 0, zoom: 1 };
     forceFitAll.current = true;
+    setOverviewMode(true);
     applyCamera(allBounds, true, true, 0);
   }, [allBounds, applyCamera]);
 
@@ -307,12 +309,14 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       didInitStep.current = true;
       prevStepKey.current = stepKey;
       forceFitAll.current = true;
+      setOverviewMode(true);
       applyCamera(allBounds, false, true, 0);
       return;
     }
     if (prevStepKey.current !== stepKey) {
       prevStepKey.current = stepKey;
       forceFitAll.current = false;
+      setOverviewMode(false);
       applyCamera(focusBounds, true, false, 0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -328,6 +332,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   // Initial + resize: start Fit all (centered overview).
   useEffect(() => {
     forceFitAll.current = true;
+    setOverviewMode(true);
     applyCamera(allBounds, false, true, 0);
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -815,7 +820,8 @@ export function IsoSolutionScene(props: IsoSceneProps) {
               const n = nodeById.get(id);
               return n && revealedNodes.has(n.type);
             });
-            if (!membersRevealed && revealedNodes.size > 0) return null;
+            // Fit-all overview paints every platform; step mode only revealed members.
+            if (!overviewMode && !membersRevealed && revealedNodes.size > 0) return null;
             return renderFloorSlab({
               id: f.id,
               gx: f.gx,
@@ -830,6 +836,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         <g className="iso-edges">
           {[...edgeScreen.entries()].map(([id, v]) => {
             const revealed =
+              overviewMode ||
               revealedEdgeKeys.size === 0 ||
               revealedEdgeKeys.has(v.edge.key) ||
               (packet && v.edge.fromType === packet.from && v.edge.toType === packet.to);
@@ -849,7 +856,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
                 fill="none"
                 stroke={active ? '#C47A2C' : OUTLINE}
                 strokeWidth={EDGE_STROKE_W}
-                opacity={active ? 1 : 0.22}
+                opacity={active ? 1 : overviewMode ? 0.35 : 0.22}
                 strokeLinejoin="round"
                 strokeLinecap="round"
                 markerEnd={active ? 'url(#iso-arrow-active)' : 'url(#iso-arrow)'}
@@ -863,15 +870,19 @@ export function IsoSolutionScene(props: IsoSceneProps) {
           .filter(item => item.kind === 'node')
           .map(item => {
             const n = item.node;
-            const revealed = revealedNodes.size === 0 || revealedNodes.has(n.type);
+            const revealed =
+              overviewMode || revealedNodes.size === 0 || revealedNodes.has(n.type);
             if (!revealed) return null;
-            const isActive = activeNodes.size > 0 && activeNodes.has(n.type);
-            const dimmed = activeNodes.size > 0 && !activeNodes.has(n.type);
+            const isActive = !overviewMode && activeNodes.size > 0 && activeNodes.has(n.type);
+            const dimmed =
+              overviewMode
+                ? activeNodes.size > 0 && !activeNodes.has(n.type)
+                : activeNodes.size > 0 && !activeNodes.has(n.type);
             const heat = n.type === 'dlq' && isActive ? 0.85 : isActive ? 0.4 : 0;
             const enteredAt = enterAt.get(n.type);
             let enterLift = 0;
             let enterOp = 1;
-            if (enteredAt != null && !reducedMotion) {
+            if (!overviewMode && enteredAt != null && !reducedMotion) {
               const u = clamp01((nowMs - enteredAt) / TWEEN.enter);
               const e = ease.out(u);
               const lift0 = n.type === 'client' ? ENTER_LIFT_CLIENT : ENTER_LIFT_DEFAULT;
@@ -888,7 +899,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
               lang,
               heat,
               enterLift,
-              opacity: (dimmed ? 0.32 : 1) * enterOp,
+              opacity: (dimmed ? (overviewMode ? 0.45 : 0.32) : 1) * enterOp,
             });
           })}
 

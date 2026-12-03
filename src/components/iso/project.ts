@@ -91,7 +91,7 @@ export const MIN_NODE_SCREEN_W_PHONE = 70;
 /** Desktop step focus: blocks at most ~reference size (~140px wide at 1280). */
 export const MAX_NODE_SCREEN_W = 140;
 /** Overview pills must stay ≥ this many CSS pixels tall/readable. */
-export const MIN_OVERVIEW_PILL_PX = 11;
+export const MIN_OVERVIEW_PILL_PX = 12;
 
 export const CORNER_RADIUS = 9;
 export const EDGE_CORNER_R = 9;

@@ -209,9 +209,9 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     const obstacles: { x: number; y: number; w: number; h: number }[] = [];
     for (const n of scene.nodes) {
       const r = nodeScreenRect(n);
-      obstacles.push({ x: r.x - 6, y: r.y - 6, w: r.w + 12, h: r.h + 12 });
+      obstacles.push({ x: r.x - 10, y: r.y - 10, w: r.w + 20, h: r.h + 20 });
       const name = namePlateRect(n);
-      obstacles.push({ x: name.x - 4, y: name.y - 4, w: name.w + 8, h: name.h + 8 });
+      obstacles.push({ x: name.x - 10, y: name.y - 8, w: name.w + 20, h: name.h + 16 });
     }
     for (const f of scene.floors) {
       obstacles.push(floorScreenRect(f));
@@ -243,12 +243,16 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   }, [scene, lang, activeEdgeKeys, packet, edgeScreen]);
 
   const focusBounds = useMemo(() => {
-    const active = scene.nodes.filter(n => activeNodes.has(n.type));
-    const list = active.length ? active : scene.nodes.filter(n => revealedNodes.has(n.type));
-    const useList = list.length ? list : scene.nodes;
+    // Frame active + already-revealed neighbors so dimmed crowd/blocks aren't sliced.
+    const revealed = scene.nodes.filter(n => revealedNodes.has(n.type));
+    const useList = revealed.length
+      ? revealed
+      : scene.nodes.filter(n => activeNodes.has(n.type)).length
+        ? scene.nodes.filter(n => activeNodes.has(n.type))
+        : scene.nodes;
     const pts: { x: number; y: number }[] = [];
-    const pad = FIT_SIDE_PAD + 12;
-    for (const n of useList) pts.push(...nodeScreenPts(n, ACTIVE_LIFT));
+    const pad = FIT_SIDE_PAD + 20;
+    for (const n of useList) pts.push(...nodeScreenPts(n, ACTIVE_LIFT + 6));
     for (const f of scene.floors) {
       const visible = f.memberIds
         .map(id => nodeById.get(id))
@@ -263,12 +267,15 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       pts.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h });
     }
     for (const e of scene.isoEdges) {
-      if (!activeEdgeKeys.has(e.key)) continue;
+      if (!activeEdgeKeys.has(e.key) && !revealedEdgeKeys.has(e.key)) continue;
       const sc = edgeScreen.get(e.id);
       if (sc) pts.push(...sc.pts);
     }
     for (const lab of labels) {
-      pts.push({ x: lab.x, y: lab.y }, { x: lab.x + lab.w, y: lab.y + lab.h });
+      pts.push(
+        { x: lab.x - 8, y: lab.y - 8 },
+        { x: lab.x + lab.w + 8, y: lab.y + lab.h + 8 },
+      );
     }
     if (!pts.length) return allBounds;
     const minX = Math.min(...pts.map(p => p.x)) - pad;
@@ -281,7 +288,17 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       w: Math.max(120, maxX - minX),
       h: Math.max(120, maxY - minY),
     } satisfies Rect;
-  }, [scene, activeNodes, activeEdgeKeys, revealedNodes, edgeScreen, allBounds, nodeById, labels]);
+  }, [
+    scene,
+    activeNodes,
+    activeEdgeKeys,
+    revealedNodes,
+    revealedEdgeKeys,
+    edgeScreen,
+    allBounds,
+    nodeById,
+    labels,
+  ]);
 
   const applyCamera = useCallback(
     (target: ViewBox | null, animate: boolean, overview = false, camDelay = 0) => {

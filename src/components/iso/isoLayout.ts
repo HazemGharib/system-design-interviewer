@@ -57,13 +57,14 @@ const AFTER_CLIENT_GAP = 6;
 export const FLOOR_PAD = 2;
 
 /**
- * Approximate on-block name text AABB (top face center) — edge pills must clear this.
+ * Approximate on-block name text AABB (front/top face) — edge pills must clear this.
  */
 export function namePlateRect(n: IsoNode): Rect {
   const sil = silhouetteScreenAABB(n.gx, n.gy, n.w, n.d, n.h);
   const cx = sil.x + sil.w / 2;
-  const cy = sil.y + sil.h * 0.42;
-  return { x: cx - 48, y: cy - 14, w: 96, h: 28 };
+  // Names sit on the lower half of the silhouette (front face of the clay).
+  const cy = sil.y + sil.h * 0.62;
+  return { x: cx - 56, y: cy - 16, w: 112, h: 34 };
 }
 
 export function nodeScreenRect(n: IsoNode): Rect {

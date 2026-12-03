@@ -56,8 +56,9 @@ function samplePath(pts: IsoPt[], count = 14): IsoPt[] {
   const total = lens[lens.length - 1] || 1;
   const out: IsoPt[] = [];
   for (let i = 0; i < count; i++) {
-    // Prefer the open middle of the edge — skip endpoints near block faces.
-    const t = (i + 1) / (count + 1);
+    // Prefer the open middle of the edge — skip the near-endpoint thirds by default.
+    const u = (i + 1) / (count + 1);
+    const t = 0.28 + u * 0.44; // stay in central ~44% of the stroke
     const target = total * t;
     let j = 1;
     while (j < lens.length && lens[j] < target) j++;
@@ -102,24 +103,25 @@ export function placeLabels(
         : [];
     if (!anchors.length) continue;
 
-    // Perpendicular-ish offsets so the pill sits beside the stroke, not on a face.
+    // Prefer below the stroke (screen +Y) — above lands on block top faces / names.
     const offsets: [number, number][] = [
-      [0, -14],
-      [0, 14],
-      [0, -22],
-      [0, 22],
-      [12, -12],
-      [-12, -12],
-      [12, 12],
-      [-12, 12],
-      [0, -30],
-      [0, 30],
+      [0, 16],
+      [0, 24],
+      [0, 32],
+      [14, 18],
+      [-14, 18],
+      [0, -18],
+      [0, -26],
       [18, 0],
       [-18, 0],
+      [22, 22],
+      [-22, 22],
+      [0, 40],
+      [0, -40],
     ];
 
     let best: { x: number; y: number; score: number } | null = null;
-    // Score: prefer mid-path anchors + small offset.
+    // Score: prefer mid-path anchors + below-edge offsets.
     for (let ai = 0; ai < anchors.length; ai++) {
       const a = anchors[ai];
       const midBias = 1 - Math.abs(ai / (anchors.length - 1 || 1) - 0.5) * 2;
@@ -127,7 +129,8 @@ export function placeLabels(
         const x = a.x - w / 2 + ox;
         const y = a.y - h / 2 + oy;
         if (hits(x, y)) continue;
-        const score = midBias * 10 - Math.hypot(ox, oy) * 0.05;
+        const belowBonus = oy > 0 ? 3 : 0;
+        const score = midBias * 10 + belowBonus - Math.hypot(ox, oy) * 0.04;
         if (!best || score > best.score) best = { x, y, score };
       }
     }

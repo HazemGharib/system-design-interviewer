@@ -436,8 +436,104 @@ export function buildIsoScene(
 
   separateNodes(nodes);
 
+  // Re-pack each container's non-client members into a compact local topo grid,
+  // then anchor the group next to its external bridge (Client → LB).
+  // Phone/vertical keeps the global pack — local re-anchoring fights the swapped axes.
+  for (const c of vertical ? [] : containers) {
+    const memberBlocks = blocks.filter(
+      b => c.memberIds.includes(b.id) && b.type !== 'client',
+    );
+    if (memberBlocks.length < 2) continue;
+    const idSet = new Set(memberBlocks.map(b => b.id));
+    const localEdges = edges.filter(e => idSet.has(e.fromId) && idSet.has(e.toId));
+    const localLayers = topoLayersForBlocks(memberBlocks, localEdges);
+
+    // Build local positions at origin
+    type Loc = { id: string; gx: number; gy: number };
+    const locs: Loc[] = [];
+    let lp = 0;
+    for (const layer of localLayers) {
+      const layerNodes = layer.map(id => nodeMap.get(id)!).filter(Boolean);
+      const maxAlong = Math.max(...layerNodes.map(n => (vertical ? n.d : n.w)), NODE_W);
+      let ls = 0;
+      const layerLocs: Loc[] = [];
+      for (const n of layerNodes) {
+        const alongPad = vertical ? (maxAlong - n.d) / 2 : (maxAlong - n.w) / 2;
+        const gx = vertical ? ls : lp + alongPad;
+        const gy = vertical ? lp + alongPad : ls;
+        layerLocs.push({ id: n.id, gx, gy });
+        ls += (vertical ? n.w : n.d) + LAYOUT_GAP;
+      }
+      const cross0 = vertical
+        ? Math.min(...layerLocs.map(l => l.gx))
+        : Math.min(...layerLocs.map(l => l.gy));
+      const cross1 = vertical
+        ? Math.max(...layerLocs.map(l => l.gx + (nodeMap.get(l.id)?.w || NODE_W)))
+        : Math.max(...layerLocs.map(l => l.gy + (nodeMap.get(l.id)?.d || NODE_D)));
+      const mid = (cross0 + cross1) / 2;
+      for (const l of layerLocs) {
+        if (vertical) l.gx -= mid;
+        else l.gy -= mid;
+        locs.push(l);
+      }
+      lp += maxAlong + LAYOUT_GAP;
+    }
+
+    // Anchor: bridge endpoint inside the group sits AFTER_CLIENT_GAP past an outside neighbor
+    const bridge = edges.find(
+      e =>
+        (idSet.has(e.toId) && !idSet.has(e.fromId)) ||
+        (idSet.has(e.fromId) && !idSet.has(e.toId)),
+    );
+    let ox = 0;
+    let oy = 0;
+    if (bridge) {
+      const insideId = idSet.has(bridge.toId) ? bridge.toId : bridge.fromId;
+      const outsideId = insideId === bridge.toId ? bridge.fromId : bridge.toId;
+      const outside = nodeMap.get(outsideId);
+      const insideLoc = locs.find(l => l.id === insideId);
+      const insideNode = nodeMap.get(insideId);
+      if (outside && insideLoc && insideNode) {
+        if (!vertical) {
+          ox = outside.gx + outside.w + AFTER_CLIENT_GAP - insideLoc.gx;
+          oy = outside.gy + outside.d / 2 - (insideLoc.gy + insideNode.d / 2);
+        } else {
+          oy = outside.gy + outside.d + AFTER_CLIENT_GAP - insideLoc.gy;
+          ox = outside.gx + outside.w / 2 - (insideLoc.gx + insideNode.w / 2);
+        }
+      }
+    }
+    for (const l of locs) {
+      const n = nodeMap.get(l.id)!;
+      n.gx = l.gx + ox;
+      n.gy = l.gy + oy;
+      n.depth = painterKey(n.gx, n.gy);
+    }
+  }
+
+  separateNodes(nodes);
+
+  // Keep Client immediately beside its first hop on the primary axis
+  for (const n of nodes) {
+    if (n.type !== 'client') continue;
+    const hopEdge = edges.find(e => e.fromId === n.id) || edges.find(e => e.fromType === 'client');
+    const hop = hopEdge ? nodeMap.get(hopEdge.toId) : null;
+    if (!hop) continue;
+    if (!vertical) {
+      n.gx = hop.gx - n.w - AFTER_CLIENT_GAP;
+      n.gy = hop.gy + hop.d / 2 - n.d / 2;
+    } else {
+      n.gy = hop.gy - n.d - AFTER_CLIENT_GAP;
+      n.gx = hop.gx + hop.w / 2 - n.w / 2;
+    }
+    n.depth = painterKey(n.gx, n.gy);
+  }
+  separateNodes(nodes);
+
   const floors: IsoFloor[] = containers.map(c => {
-    const members = c.memberIds.map(id => nodeMap.get(id)).filter(Boolean) as IsoNode[];
+    // Client has its own raised crowd platform — never hug it into a service floor.
+    const memberIds = c.memberIds.filter(id => nodeMap.get(id)?.type !== 'client');
+    const members = memberIds.map(id => nodeMap.get(id)).filter(Boolean) as IsoNode[];
     if (!members.length) {
       return {
         id: c.id,
@@ -457,7 +553,7 @@ export function buildIsoScene(
       gy: 0,
       w: NODE_W,
       d: NODE_D,
-      memberIds: c.memberIds,
+      memberIds,
       depth: -50,
     };
     hugFloor(f, members);
@@ -580,8 +676,12 @@ export function findLayoutOverlaps(nodes: IsoNode[], floors: IsoFloor[] = []): s
         issues.push(`floor-body ${f.id}↔${n.id}`);
       }
       // Title pill on the platform's own front edge may sit near members;
-      // only flag collisions with foreign nodes.
-      if (!f.memberIds.includes(n.id) && aabbOverlap(pill, nodeScreenRect(n), 0)) {
+      // only flag collisions with foreign non-client nodes (client has its own pill).
+      if (
+        !f.memberIds.includes(n.id) &&
+        n.type !== 'client' &&
+        aabbOverlap(pill, nodeScreenRect(n), 0)
+      ) {
         issues.push(`floor-label ${f.id}↔${n.id}`);
       }
     }

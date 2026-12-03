@@ -251,7 +251,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         ? scene.nodes.filter(n => activeNodes.has(n.type))
         : scene.nodes;
     const pts: { x: number; y: number }[] = [];
-    const pad = FIT_SIDE_PAD + 20;
+    const pad = FIT_SIDE_PAD + 36;
     for (const n of useList) pts.push(...nodeScreenPts(n, ACTIVE_LIFT + 6));
     for (const f of scene.floors) {
       const visible = f.memberIds

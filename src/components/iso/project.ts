@@ -88,8 +88,8 @@ export const ROW_STRIDE = NODE_D + MIN_FOOTPRINT_GAP;
 export const MIN_NODE_SCREEN_W = 90;
 /** Phone focus-follow: blocks ≥ ~70px on screen. */
 export const MIN_NODE_SCREEN_W_PHONE = 70;
-/** Desktop step focus: blocks at most ~reference size (~140px wide at 1280). */
-export const MAX_NODE_SCREEN_W = 140;
+/** Desktop step focus: blocks at most ~reference size (~130px wide at 1280). */
+export const MAX_NODE_SCREEN_W = 130;
 /** Overview pills must stay ≥ this many CSS pixels tall/readable. */
 export const MIN_OVERVIEW_PILL_PX = 12;
 

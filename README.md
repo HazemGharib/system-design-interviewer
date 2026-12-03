@@ -37,6 +37,7 @@ Content is JSON under `src/data/` — see [CONTENT.md](./CONTENT.md) for how to 
 - **Levels**: Senior + optional Staff questions
 - **i18n**: Full AR/EN with RTL/LTR
 - **Drawing board**: drag components, connect edges, compare to proposed design
+- **Solution walkthrough**: isometric 3D SVG reference reveal (clay blocks, packets, camera) with 2D fallback toggle
 - **Capacity calculator**: enter estimates, check vs reference with worked steps
 - **Chaos mode**: surprise incident cards with countdown + checklist scoring
 - **Trade-off cards**: pick side, justify, reveal interviewer expectations

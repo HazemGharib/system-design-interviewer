@@ -1352,6 +1352,49 @@ body.sheet-open .floating-bar {
   cursor: grab;
 }
 
+.walkthrough__canvas-wrap--iso {
+  background: #f7f3ec;
+}
+
+.walkthrough__canvas-wrap--iso-loading {
+  display: grid;
+  place-items: center;
+  background: #f7f3ec;
+}
+
+.walkthrough__loading {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.walkthrough__view-toggle {
+  display: inline-flex;
+  gap: 0;
+  margin-inline-start: 4px;
+}
+
+.walkthrough__btn--toggle {
+  min-width: 48px;
+  border-radius: 0;
+}
+
+.walkthrough__btn--toggle:first-child {
+  border-start-start-radius: 10px;
+  border-end-start-radius: 10px;
+}
+
+.walkthrough__btn--toggle:last-child {
+  border-start-end-radius: 10px;
+  border-end-end-radius: 10px;
+}
+
+.walkthrough__btn--toggle.is-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .walkthrough__canvas-wrap:active {
   cursor: grabbing;
 }

@@ -167,6 +167,12 @@ export const UI_STRINGS = {
     ar: 'مفيش رسم مرجعي للسيناريو ده.',
     en: 'No reference drawing for this scenario.',
   },
+  walkthroughViewMode: { ar: 'وضع العرض', en: 'View mode' },
+  walkthroughView3d: { ar: 'ثلاثي', en: '3D' },
+  walkthroughView2d: { ar: 'مسطح', en: '2D' },
+  walkthroughFitAll: { ar: 'عرض الكل', en: 'Fit all' },
+  walkthroughLoading3d: { ar: 'بيتحمّل المشهد…', en: 'Loading scene…' },
+
 
   // Capacity calculator
   capacityCalculator: { ar: 'حاسبة تقدير السعة', en: 'Capacity Estimation Calculator' },

@@ -57,16 +57,16 @@ function samplePath(pts: IsoPt[], count = 14): IsoPt[] {
   const out: IsoPt[] = [];
   for (let i = 0; i < count; i++) {
     // Prefer the open middle of the edge — skip the near-endpoint thirds by default.
-    const u = (i + 1) / (count + 1);
-    const t = 0.28 + u * 0.44; // stay in central ~44% of the stroke
+    const along = (i + 1) / (count + 1);
+    const t = 0.28 + along * 0.44; // stay in central ~44% of the stroke
     const target = total * t;
     let j = 1;
     while (j < lens.length && lens[j] < target) j++;
     const a = pts[j - 1];
     const b = pts[Math.min(j, pts.length - 1)];
     const seg = lens[j] - lens[j - 1] || 1;
-    const u = (target - lens[j - 1]) / seg;
-    out.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u });
+    const segU = (target - lens[j - 1]) / seg;
+    out.push({ x: a.x + (b.x - a.x) * segU, y: a.y + (b.y - a.y) * segU });
   }
   return out;
 }

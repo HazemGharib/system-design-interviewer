@@ -14,7 +14,7 @@ import {
   type WalkthroughContainer,
   type WalkthroughEdge,
 } from '../../interactive/solutionFlows';
-import { buildIsoScene, type IsoNode } from './isoLayout';
+import { buildIsoScene, floorScreenRect, nodeScreenRect, type IsoNode } from './isoLayout';
 import { buildScreenEdgePath, pathLengthApprox, roundedPolylinePath } from './isoEdges';
 import { placeLabels, pillProps, type IsoLabel } from './labels';
 import {
@@ -26,17 +26,28 @@ import {
   GRID_STROKE_W,
   MAX_ZOOM,
   MIN_NODE_SCREEN_W,
-  NODE_D,
+  MIN_NODE_SCREEN_W_PHONE,
   NODE_H,
   NODE_W,
+  NODE_D,
   OUTLINE,
-  PACKET_SPEED,
   PILL_FONT,
   PILL_STROKE_W,
   SCENE_BG,
   SHADOW_BLUR,
-  iso,
 } from './project';
+import {
+  ARROW_INSET,
+  HEAT_GLOW_BLUR,
+  HOP_DWELL,
+  MAX_DT,
+  PACKET_SPEED,
+  PACKET_SPEED_KIND,
+  TWEEN,
+  clamp01,
+  ease,
+  lerp,
+} from './isoAnim';
 import { renderFloorSlab, renderIsoNode } from './shapes';
 
 export type IsoSceneProps = {
@@ -59,18 +70,12 @@ export type IsoSceneProps = {
 
 type ViewBox = { x: number; y: number; w: number; h: number };
 
-const MAX_DT = 0.05;
-
-function easeOutCubic(t: number) {
-  return 1 - (1 - t) ** 3;
-}
-
 function lerpVb(a: ViewBox, b: ViewBox, t: number): ViewBox {
   return {
-    x: a.x + (b.x - a.x) * t,
-    y: a.y + (b.y - a.y) * t,
-    w: a.w + (b.w - a.w) * t,
-    h: a.h + (b.h - a.h) * t,
+    x: lerp(a.x, b.x, t),
+    y: lerp(a.y, b.y, t),
+    w: lerp(a.w, b.w, t),
+    h: lerp(a.h, b.h, t),
   };
 }
 
@@ -84,14 +89,13 @@ function boundsOfPoints(pts: { x: number; y: number }[], pad = FIT_SIDE_PAD * 2)
 }
 
 function nodeScreenPts(n: IsoNode, lift = 0) {
-  // lift is screen-Y translate; geom sits on z=0 with height NODE_H (screen px)
+  const r = nodeScreenRect(n);
   return [
-    iso(n.gx, n.gy, 0),
-    iso(n.gx + NODE_W, n.gy, 0),
-    iso(n.gx, n.gy + NODE_D, 0),
-    iso(n.gx + NODE_W, n.gy + NODE_D, 0),
-    iso(n.gx + NODE_W / 2, n.gy + NODE_D / 2, NODE_H),
-    { x: iso(n.gx + NODE_W / 2, n.gy + NODE_D / 2, NODE_H).x, y: iso(n.gx + NODE_W / 2, n.gy + NODE_D / 2, NODE_H).y - lift },
+    { x: r.x, y: r.y },
+    { x: r.x + r.w, y: r.y },
+    { x: r.x, y: r.y + r.h },
+    { x: r.x + r.w, y: r.y + r.h },
+    { x: r.x + r.w / 2, y: r.y - lift },
   ];
 }
 
@@ -176,13 +180,16 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     const pts: { x: number; y: number }[] = [];
     for (const n of scene.nodes) pts.push(...nodeScreenPts(n, ACTIVE_LIFT));
     for (const f of scene.floors) {
-      pts.push(iso(f.gx, f.gy, 0), iso(f.gx + f.w, f.gy + f.d, 0));
-      // room for floor title pills above
-      const title = iso(f.gx + f.w / 2, f.gy - 0.35, 0.3);
-      pts.push({ x: title.x - 80, y: title.y - 24 }, { x: title.x + 80, y: title.y + 24 });
+      const r = floorScreenRect(f);
+      pts.push(
+        { x: r.x, y: r.y },
+        { x: r.x + r.w, y: r.y },
+        { x: r.x, y: r.y + r.h },
+        { x: r.x + r.w, y: r.y + r.h },
+      );
     }
     for (const e of edgeScreen.values()) pts.push(...e.pts);
-    return boundsOfPoints(pts, FIT_SIDE_PAD * 2);
+    return boundsOfPoints(pts, FIT_SIDE_PAD);
   }, [scene, edgeScreen]);
 
   const focusBounds = useMemo(() => {
@@ -190,12 +197,19 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     const list = active.length ? active : scene.nodes;
     const pts: { x: number; y: number }[] = [];
     for (const n of list) pts.push(...nodeScreenPts(n, ACTIVE_LIFT));
+    // Include floors that contain active nodes so labels stay visible
+    for (const f of scene.floors) {
+      if (f.memberIds.some(id => list.some(n => n.id === id))) {
+        const r = floorScreenRect(f);
+        pts.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h });
+      }
+    }
     for (const e of scene.isoEdges) {
       if (!activeEdgeKeys.has(e.key)) continue;
       const sc = edgeScreen.get(e.id);
       if (sc) pts.push(...sc.pts);
     }
-    return boundsOfPoints(pts, FIT_SIDE_PAD * 2) || allBounds;
+    return boundsOfPoints(pts, FIT_SIDE_PAD) || allBounds;
   }, [scene, activeNodes, activeEdgeKeys, edgeScreen, allBounds]);
 
   const applyCamera = useCallback(
@@ -203,23 +217,27 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       if (!target || !wrapRef.current) return;
       const rect = wrapRef.current.getBoundingClientRect();
       const vw = Math.max(220, rect.width);
-      // Reference: zoom = min(1.6, (W−32)/contentW, (H−32)/contentH)
       let maxH = phone
-        ? Math.min(480, window.innerHeight * 0.54)
-        : Math.min(920, Math.max(520, window.innerHeight * 0.7));
-      const minH = phone ? 300 : 440;
-      const pad = FIT_SIDE_PAD * 2; // 32
+        ? Math.min(520, window.innerHeight * 0.58)
+        : Math.min(960, Math.max(520, window.innerHeight * 0.72));
+      const minH = phone ? 320 : 460;
+      const pad = FIT_SIDE_PAD * 2;
 
       let s = Math.min(MAX_ZOOM, (vw - pad) / target.w, (maxH - pad) / target.h);
-      s = Math.max(0.3, Math.floor(s * 20 + 1e-6) / 20);
-      if (!phone) {
-        const nodeIsoW = 14 * (NODE_W + NODE_D);
-        const minScale = MIN_NODE_SCREEN_W / nodeIsoW;
-        if (s < minScale) {
+      s = Math.max(0.25, Math.floor(s * 20 + 1e-6) / 20);
+
+      // Enforce readable block size: desktop ≥90px, phone focus ≥70px
+      const nodeIsoW = 14 * (NODE_W + NODE_D);
+      const minPx = phone ? MIN_NODE_SCREEN_W_PHONE : MIN_NODE_SCREEN_W;
+      const minScale = minPx / nodeIsoW;
+      if (s < minScale) {
+        // Phone Fit-all may stay small; focus-follow must grow. When forceFitAll, allow overview.
+        if (!phone || !forceFitAll.current) {
           s = minScale;
-          maxH = Math.max(maxH, Math.ceil(target.h * s + pad) + 16);
+          maxH = Math.max(maxH, Math.ceil(target.h * s + pad) + 24);
         }
       }
+
       const usedH = Math.ceil(Math.max(minH, Math.min(maxH, target.h * s + pad)));
       setWrapH(usedH);
 
@@ -241,7 +259,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         setVb(next);
       } else {
         vbFrom.current = vb;
-        vbTween.current = { t0: performance.now(), dur: 420 };
+        vbTween.current = { t0: performance.now(), dur: TWEEN.move };
       }
     },
     [phone, reducedMotion, vb],
@@ -253,7 +271,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     applyCamera(allBounds, true);
   }, [allBounds, applyCamera]);
 
-  // Default: Fit All at large zoom. Phone steps may focus-follow unless Fit All just pressed.
+  // Desktop: Fit All. Phone: focus-follow on step nodes (≥70px) unless Fit All pressed.
   useEffect(() => {
     if (forceFitAll.current) {
       applyCamera(allBounds, true);
@@ -264,11 +282,11 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, fitToken, activeNodes, activeEdgeKeys, allBounds, focusBounds]);
 
-  // Initial + resize → Fit All
+  // Initial + resize
   useEffect(() => {
-    forceFitAll.current = true;
-    const target = allBounds;
-    applyCamera(target, false);
+    // Phones start in focus-follow; desktop starts Fit All
+    forceFitAll.current = !phone;
+    applyCamera(phone ? focusBounds : allBounds, false);
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
@@ -282,19 +300,11 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   const labels: IsoLabel[] = useMemo(() => {
     const obstacles: { x: number; y: number; w: number; h: number }[] = [];
     for (const n of scene.nodes) {
-      const corners = nodeScreenPts(n, activeNodes.has(n.type) ? ACTIVE_LIFT : 0);
-      const xs = corners.map(p => p.x);
-      const ys = corners.map(p => p.y);
-      obstacles.push({
-        x: Math.min(...xs) - 6,
-        y: Math.min(...ys) - 6,
-        w: Math.max(...xs) - Math.min(...xs) + 12,
-        h: Math.max(...ys) - Math.min(...ys) + 12,
-      });
+      const r = nodeScreenRect(n);
+      obstacles.push({ x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 });
     }
     for (const f of scene.floors) {
-      const title = iso(f.gx + f.w / 2, f.gy - 0.35, 0.3);
-      obstacles.push({ x: title.x - 70, y: title.y - 12, w: 140, h: 24 });
+      obstacles.push(floorScreenRect(f));
     }
     const candidates: { id: string; text: string; prefer: { x: number; y: number }; kind?: IsoLabel['kind'] }[] = [];
     for (const e of scene.isoEdges) {
@@ -350,7 +360,6 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       g.setAttribute('class', `iso-packet iso-packet--${kind}`);
       if (kind === 'request') {
-        // ref: circle r=4.3
         const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
         c.setAttribute('r', '4.3');
         c.setAttribute('fill', '#E67E22');
@@ -358,7 +367,6 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         c.setAttribute('stroke-width', '1.5');
         g.appendChild(c);
       } else if (kind === 'response') {
-        // ping-like: r=3.6 hollow
         const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
         c.setAttribute('r', '3.6');
         c.setAttribute('fill', 'none');
@@ -366,7 +374,6 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         c.setAttribute('stroke-width', '2.1');
         g.appendChild(c);
       } else if (kind === 'message') {
-        // msg: 9.6×9.6 rx=2.4
         const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         r.setAttribute('x', '-4.8');
         r.setAttribute('y', '-4.8');
@@ -378,7 +385,6 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         r.setAttribute('stroke-width', '1.5');
         g.appendChild(r);
       } else if (kind === 'write') {
-        // write: 8.4×8.4 rx=2
         const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         r.setAttribute('x', '-4.2');
         r.setAttribute('y', '-4.2');
@@ -390,20 +396,49 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         r.setAttribute('stroke-width', '1.5');
         g.appendChild(r);
       } else {
+        // fail / kill look
         const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
         c.setAttribute('r', '3.6');
         c.setAttribute('fill', 'none');
         c.setAttribute('stroke', '#c0392b');
         c.setAttribute('stroke-width', '2.1');
         g.appendChild(c);
-        const tEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        tEl.setAttribute('d', 'M-3.6,-3.6 L3.6,3.6 M3.6,-3.6 L-3.6,3.6');
-        tEl.setAttribute('stroke', '#c0392b');
-        tEl.setAttribute('stroke-width', '1.4');
-        tEl.setAttribute('stroke-linecap', 'round');
-        g.appendChild(tEl);
       }
       return g;
+    };
+
+    const burstAt = (x: number, y: number, kind: 'fail' | 'ok') => {
+      if (!layer) return;
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('class', `iso-fx iso-fx--${kind}`);
+      g.setAttribute('transform', `translate(${x} ${y})`);
+      if (kind === 'fail') {
+        const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        ring.setAttribute('r', '5');
+        ring.setAttribute('class', 'iso-fx-ring');
+        ring.setAttribute('fill', '#e5534b');
+        ring.setAttribute('stroke', '#8f2a22');
+        ring.setAttribute('stroke-width', '1.4');
+        g.appendChild(ring);
+        const xPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        xPath.setAttribute('d', 'M-3.6,-3.6 L3.6,3.6 M3.6,-3.6 L-3.6,3.6');
+        xPath.setAttribute('class', 'iso-fx-x');
+        xPath.setAttribute('fill', 'none');
+        xPath.setAttribute('stroke', '#fff');
+        xPath.setAttribute('stroke-width', '1.9');
+        xPath.setAttribute('stroke-linecap', 'round');
+        g.appendChild(xPath);
+      } else {
+        const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        ring.setAttribute('r', '4.3');
+        ring.setAttribute('class', 'iso-fx-ring');
+        ring.setAttribute('fill', 'none');
+        ring.setAttribute('stroke', '#3fa456');
+        ring.setAttribute('stroke-width', '1.6');
+        g.appendChild(ring);
+      }
+      layer.appendChild(g);
+      setTimeout(() => g.remove(), kind === 'fail' ? 700 : 500);
     };
 
     const rebuildPackets = () => {
@@ -454,14 +489,13 @@ export function IsoSolutionScene(props: IsoSceneProps) {
 
       if (vbTween.current) {
         const { t0, dur } = vbTween.current;
-        const u = Math.min(1, (ts - t0) / dur);
-        setVb(lerpVb(vbFrom.current, vbTarget.current, easeOutCubic(u)));
+        const u = clamp01((ts - t0) / dur);
+        setVb(lerpVb(vbFrom.current, vbTarget.current, ease.inOut(u)));
         if (u >= 1) vbTween.current = null;
       }
 
       rebuildPackets();
       if (!reducedMotion && packetEls.length) {
-        const rate = PACKET_SPEED * (playing ? speed : speed * 0.55);
         for (const p of packetEls) {
           const pathEl = pathRefs.current.get(p.pathId);
           if (!pathEl) continue;
@@ -471,16 +505,31 @@ export function IsoSolutionScene(props: IsoSceneProps) {
             lengthCache.current.set(p.pathId, total);
           }
           if (!total) continue;
+          const kindMul = PACKET_SPEED_KIND[p.kind] ?? 1;
+          const rate = PACKET_SPEED * kindMul * (playing ? speed : speed * 0.55);
+          const travelEnd = Math.max(8, total - ARROW_INSET);
+          const travelStart = p.reverse ? ARROW_INSET : 0;
           p.dist += dt * rate;
-          let along = (p.offset + p.dist) % total;
-          if (p.reverse) along = total - along;
-          if (p.failAt != null && ((p.offset + p.dist) / total) % 1 > p.failAt) {
-            p.el.style.opacity = String(0.3 + 0.7 * Math.abs(Math.sin(ts / 80)));
-          } else {
-            p.el.style.opacity = '1';
+          const span = Math.max(1, travelEnd - travelStart);
+          let along = (p.offset + p.dist) % (span + HOP_DWELL * rate);
+          if (along > span) {
+            // hop dwell
+            p.el.style.opacity = '0';
+            continue;
           }
-          const pt = pathEl.getPointAtLength(Math.max(0, Math.min(total, along)));
+          p.el.style.opacity = '1';
+          let pos = travelStart + along;
+          if (p.reverse) pos = total - (travelStart + along);
+          if (p.failAt != null && along / span > p.failAt) {
+            const pt = pathEl.getPointAtLength(Math.max(0, Math.min(total, pos)));
+            burstAt(pt.x, pt.y, 'fail');
+            p.dist = 0;
+            p.offset = Math.random() * span;
+            continue;
+          }
+          const pt = pathEl.getPointAtLength(Math.max(0, Math.min(total, pos)));
           p.el.setAttribute('transform', `translate(${pt.x} ${pt.y})`);
+          if (p.reverse) p.el.classList.add('iso-packet--back');
         }
       }
       raf = requestAnimationFrame(tick);
@@ -506,7 +555,8 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         el.style.strokeDasharray = `${len}`;
         el.style.strokeDashoffset = `${len}`;
         el.getBoundingClientRect();
-        el.style.transition = 'stroke-dashoffset 0.55s ease-out';
+        // Reference draw-in: yf.draw = 560ms, ease roughly cubic
+        el.style.transition = `stroke-dashoffset ${TWEEN.draw}ms cubic-bezier(0.65,0,0.35,1)`;
         el.style.strokeDashoffset = '0';
       } else {
         el.style.transition = 'none';
@@ -646,6 +696,9 @@ export function IsoSolutionScene(props: IsoSceneProps) {
           <filter id="iso-blur-lg" x="-30%" y="-30%" width="160%" height="160%">
             <feGaussianBlur stdDeviation={SHADOW_BLUR} />
           </filter>
+          <filter id="iso-glow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation={HEAT_GLOW_BLUR} />
+          </filter>
           <marker
             id="iso-arrow"
             viewBox="0 0 10 10"
@@ -683,8 +736,10 @@ export function IsoSolutionScene(props: IsoSceneProps) {
 
         {grid}
 
-        {sortedPaint.map(item => {
-          if (item.kind === 'floor') {
+        {/* Floors under edges (reference layer order: floor → links → ents) */}
+        {sortedPaint
+          .filter(item => item.kind === 'floor')
+          .map(item => {
             const f = item.floor;
             return renderFloorSlab({
               id: f.id,
@@ -695,27 +750,13 @@ export function IsoSolutionScene(props: IsoSceneProps) {
               label: resolveContainerLabel(f.label, lang),
               rtl,
             });
-          }
-          const n = item.node;
-          const highlighted = activeNodes.size === 0 || activeNodes.has(n.type);
-          const dimmed = activeNodes.size > 0 && !activeNodes.has(n.type);
-          return renderIsoNode({
-            id: n.id,
-            type: n.type,
-            gx: n.gx,
-            gy: n.gy,
-            active: highlighted && activeNodes.size > 0 && activeNodes.has(n.type),
-            dimmed,
-            lang,
-          });
-        })}
+          })}
 
         <g className="iso-edges">
           {[...edgeScreen.entries()].map(([id, v]) => {
             const active =
               activeEdgeKeys.has(v.edge.key) ||
               (packet && v.edge.fromType === packet.from && v.edge.toType === packet.to);
-            const dim = activeEdgeKeys.size > 0 && !active;
             return (
               <path
                 key={id}
@@ -728,7 +769,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
                 fill="none"
                 stroke={active ? '#C47A2C' : OUTLINE}
                 strokeWidth={EDGE_STROKE_W}
-                opacity={dim ? 0.18 : active ? 1 : 0.55}
+                opacity={active ? 1 : 0.92}
                 strokeLinejoin="round"
                 strokeLinecap="round"
                 markerEnd={active ? 'url(#iso-arrow-active)' : 'url(#iso-arrow)'}
@@ -736,6 +777,28 @@ export function IsoSolutionScene(props: IsoSceneProps) {
             );
           })}
         </g>
+
+        {/* Nodes above edges so links tuck under clay silhouettes */}
+        {sortedPaint
+          .filter(item => item.kind === 'node')
+          .map(item => {
+            const n = item.node;
+            const highlighted = activeNodes.size === 0 || activeNodes.has(n.type);
+            const dimmed = activeNodes.size > 0 && !activeNodes.has(n.type);
+            const isActive = highlighted && activeNodes.size > 0 && activeNodes.has(n.type);
+            // Mild heat on active; stronger on dlq / overloaded queues
+            const heat = n.type === 'dlq' ? 0.85 : isActive ? 0.4 : 0;
+            return renderIsoNode({
+              id: n.id,
+              type: n.type,
+              gx: n.gx,
+              gy: n.gy,
+              active: isActive,
+              dimmed,
+              lang,
+              heat,
+            });
+          })}
 
         <g ref={packetLayerRef} className="iso-packets" style={{ pointerEvents: 'none' }} />
 

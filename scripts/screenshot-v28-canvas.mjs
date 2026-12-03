@@ -113,24 +113,24 @@ async function canvasShot(name, searchEn, searchAr, lang, width, height, mobile)
   await context.close();
 }
 
-await canvasShot('v28-canvas-url-en-1280.png', 'URL Shortener', 'اختصار', 'en', 1280, 900, false);
-await canvasShot('v28-canvas-rag-en-1280.png', 'Enterprise RAG', 'RAG', 'en', 1280, 900, false);
-await canvasShot('v28-canvas-url-ar-390.png', 'URL Shortener', 'اختصار', 'ar', 390, 844, true);
-await canvasShot('v28-canvas-rag-ar-390.png', 'Enterprise RAG', 'RAG', 'ar', 390, 844, true);
+await canvasShot('v29-canvas-url-en-1280.png', 'URL Shortener', 'اختصار', 'en', 1280, 900, false);
+await canvasShot('v29-canvas-rag-en-1280.png', 'Enterprise RAG', 'RAG', 'en', 1280, 900, false);
+await canvasShot('v29-canvas-url-ar-390.png', 'URL Shortener', 'اختصار', 'ar', 390, 844, true);
+await canvasShot('v29-canvas-rag-ar-390.png', 'Enterprise RAG', 'RAG', 'ar', 390, 844, true);
 
 await browser.close();
 
 await sideBySide(
   '/opt/cursor/artifacts/iso-compare/dts-lb-diagram-crop-2x.png',
-  join(artifactsDir, 'v28-canvas-url-en-1280.png'),
-  join(artifactsDir, 'v28-compare-canvas-url-1280.png'),
+  join(artifactsDir, 'v29-canvas-url-en-1280.png'),
+  join(artifactsDir, 'v29-compare-canvas-url-1280.png'),
   ['designed-to-scale (ref)', 'ours · url-shortener'],
 );
 await sideBySide(
   '/opt/cursor/artifacts/iso-compare/dts-sharding-diagram-crop-2x.png',
-  join(artifactsDir, 'v28-canvas-rag-en-1280.png'),
-  join(artifactsDir, 'v28-compare-canvas-rag-1280.png'),
+  join(artifactsDir, 'v29-canvas-rag-en-1280.png'),
+  join(artifactsDir, 'v29-compare-canvas-rag-1280.png'),
   ['designed-to-scale (ref)', 'ours · enterprise-rag'],
 );
 
-console.log('v28 canvas shots done');
+console.log('v29 canvas shots done');

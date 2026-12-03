@@ -1,5 +1,7 @@
 /** Hand-built isometric projection matching designed-to-scale measurements. No WebGL. */
 
+import type { ComponentType } from '../../types';
+
 export type IsoPt = { x: number; y: number };
 export type Vec3 = { x: number; y: number; z: number };
 
@@ -73,16 +75,24 @@ export const GRID_STROKE = '#a8916f';
 export const GRID_STROKE_OPACITY = 0.3;
 export const GRID_STROKE_W = 0.8;
 
-/** Center stride 7 (LB lesson: servers at −7, 0, 7 with s=4 → edge gap 3). */
-export const COL_STRIDE = 7;
-export const ROW_STRIDE = 7;
+/**
+ * Min clear gap between footprints (edge→edge), matching LB lesson
+ * centers at stride 7 with s=4 → gap 3.
+ */
+export const MIN_FOOTPRINT_GAP = 3;
+/** Center stride = footprint + gap (default blocks). */
+export const COL_STRIDE = NODE_W + MIN_FOOTPRINT_GAP;
+export const ROW_STRIDE = NODE_D + MIN_FOOTPRINT_GAP;
 
-/** Desktop: keep Fit-All from shrinking a block below ~90px iso width. */
+/** Desktop Fit-All: never shrink a default block below ~90px iso width. */
 export const MIN_NODE_SCREEN_W = 90;
+/** Phone focus-follow: blocks ≥ ~70px on screen. */
+export const MIN_NODE_SCREEN_W_PHONE = 70;
 
 export const CORNER_RADIUS = 9;
 export const EDGE_CORNER_R = 9;
-export const EDGE_STROKE_W = 1.9;
+/** Slightly heavier than outline so edges read clearly over floors. */
+export const EDGE_STROKE_W = 2.2;
 export const PACKET_SPEED = 155;
 export const SHADOW_BLUR = 6.5;
 export const SHADOW_OPACITY = 0.26;
@@ -91,9 +101,22 @@ export const PILL_H = 21;
 export const PILL_STROKE_W = 1.3;
 export const PILL_SHADOW_DY = 2;
 export const PILL_FONT = 10.5;
-export const FIT_SIDE_PAD = 16;
+export const FIT_SIDE_PAD = 24;
 export const MAX_ZOOM = 1.6;
 export const ARROW_INSET = 16;
+
+/** Client crowd platform ≈ reference We band (9×6). */
+export const CLIENT_W = 9;
+export const CLIENT_D = 6;
+export const CLIENT_H = 10;
+
+/** Grid footprint for layout / collision (matches rendered clay size). */
+export function footprintOf(type: ComponentType): { w: number; d: number; h: number } {
+  if (type === 'client') return { w: CLIENT_W, d: CLIENT_D, h: CLIENT_H };
+  if (type === 'db' || type === 'replica') return { w: NODE_W, d: NODE_D, h: NODE_H * 1.05 };
+  if (type === 'queue' || type === 'dlq') return { w: NODE_W, d: NODE_D, h: NODE_H * 0.75 };
+  return { w: NODE_W, d: NODE_D, h: NODE_H };
+}
 
 export function boxCorners(gx: number, gy: number, w: number, d: number, h: number, z0 = 0) {
   const b000 = iso(gx, gy, z0);
@@ -110,7 +133,6 @@ export function boxCorners(gx: number, gy: number, w: number, d: number, h: numb
 /**
  * Quadratic corner rounding matching reference Sr():
  * inset each side by min(r, edgeLen/2), Q through the vertex.
- * `radius` may be a scalar or per-corner array.
  */
 export function roundedPolygonPath(
   points: IsoPt[],
@@ -139,7 +161,6 @@ export function roundedPolygonPath(
   return d + 'Z';
 }
 
-/** Reference Gr(): clay block silhouette + face paths. */
 export type ClayGeom = {
   outline: IsoPt[];
   sil: string;
@@ -148,7 +169,6 @@ export type ClayGeom = {
   sheen: string;
   bevel: string;
   ty: number;
-  /** Top-front-ish apex (NW top in their naming). */
   T: IsoPt;
   Bd: IsoPt;
 };
@@ -161,13 +181,13 @@ export function clayGeom(
   h: number,
   radius = CORNER_RADIUS,
 ): ClayGeom {
-  const T = iso(x0, y1, h); // NW top (their o)
-  const R = iso(x1, y1, h); // NE top
-  const B = iso(x1, y0, h); // SE top
-  const L = iso(x0, y0, h); // SW top
-  const Rd = iso(x1, y1, 0); // NE base
-  const Bd = iso(x1, y0, 0); // SE base
-  const Ld = iso(x0, y0, 0); // SW base
+  const T = iso(x0, y1, h);
+  const R = iso(x1, y1, h);
+  const B = iso(x1, y0, h);
+  const L = iso(x0, y0, h);
+  const Rd = iso(x1, y1, 0);
+  const Bd = iso(x1, y0, 0);
+  const Ld = iso(x0, y0, 0);
   const p = Math.max(1, Math.min(radius, h / 2 - 0.5));
   const ty = iso((x0 + x1) / 2, (y0 + y1) / 2, h).y;
   const outline = [T, R, Rd, Bd, Ld, L];
@@ -209,26 +229,23 @@ export function roundedPolyline(points: IsoPt[], cornerR = EDGE_CORNER_R): strin
   return d + ` L${A(last.x)},${A(last.y)}`;
 }
 
-/** Fat rounded hexagon of a projected box (legacy helper). */
 export function roundedBoxSilhouette(
   gx: number,
   gy: number,
   w: number,
   d: number,
   h: number,
-  z0: number,
+  _z0: number,
   r = CORNER_RADIUS,
 ): string {
-  return clayGeom(gx, gx + w, gy, gy + d, h + z0, r).sil;
+  return clayGeom(gx, gx + w, gy, gy + d, h, r).sil;
 }
 
-/** Flat art on the top face via skew matrix (local units ≈ screen px / 14). */
 export function topFaceMatrix(gx: number, gy: number, zTop: number): string {
   const o = iso(gx, gy, zTop);
   return `matrix(1 -0.5 1 0.5 ${o.x} ${o.y})`;
 }
 
-/** Contact-shadow vertical offset: min(9, 3 + h*0.15) + lift */
 export function shadowOffsetY(h: number, lift = 0): number {
   return Math.min(9, 3 + h * 0.15) + lift;
 }
@@ -237,7 +254,58 @@ export function shadowOpacity(base: number, lift = 0): number {
   return base * (1 - Math.min(1, lift / 140) * 0.85);
 }
 
-/** Painter's depth: draw far (high gx − gy) first. */
 export function painterKey(gx: number, gy: number, z = 0): number {
   return gx - gy + z * 0.0001;
+}
+
+/** Axis-aligned screen bounds of a clay silhouette (for overlap tests / camera). */
+export function silhouetteScreenAABB(
+  gx: number,
+  gy: number,
+  w: number,
+  d: number,
+  h: number,
+): { x: number; y: number; w: number; h: number } {
+  const pts = [
+    iso(gx, gy, 0),
+    iso(gx + w, gy, 0),
+    iso(gx, gy + d, 0),
+    iso(gx + w, gy + d, 0),
+    iso(gx, gy, h),
+    iso(gx + w, gy, h),
+    iso(gx, gy + d, h),
+    iso(gx + w, gy + d, h),
+  ];
+  const xs = pts.map(p => p.x);
+  const ys = pts.map(p => p.y);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  return { x: minX, y: minY, w: Math.max(...xs) - minX, h: Math.max(...ys) - minY };
+}
+
+export function aabbOverlap(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+  pad = 0,
+): boolean {
+  return !(
+    a.x + a.w + pad <= b.x ||
+    b.x + b.w + pad <= a.x ||
+    a.y + a.h + pad <= b.y ||
+    b.y + b.h + pad <= a.y
+  );
+}
+
+/** Footprint rectangles with required clear gap (edge→edge). */
+export function footprintsConflict(
+  a: { gx: number; gy: number; w: number; d: number },
+  b: { gx: number; gy: number; w: number; d: number },
+  gap = MIN_FOOTPRINT_GAP,
+): boolean {
+  return !(
+    a.gx + a.w + gap <= b.gx ||
+    b.gx + b.w + gap <= a.gx ||
+    a.gy + a.d + gap <= b.gy ||
+    b.gy + b.d + gap <= a.gy
+  );
 }

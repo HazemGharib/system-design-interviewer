@@ -146,11 +146,95 @@ Alternate users band (`Ue`): `y ∈ [−17, −11]` (closer ring).
 
 Default ghost: `s=6`, `h=90`, dashed stroke `1.4`, dash `5 4`.
 
+## Crowd / users platform
+
+| Parameter | Value |
+| --- | --- |
+| Platform | `We`-style slab, footprint **9×6**, `h=10`, radius **8**, stroke `#3b3631` / `1.5` |
+| Person spacing `ei` | **1.75** grid units along both iso axes |
+| Grid half-counts | `floor((extent/2 − 0.85) / 1.75)` → typically **5×3 = 15** figures |
+| Count | **15** (opacity via `clamp(count − index)`) |
+| Fill colors | `#F3B47F`, `#A9C5E8`, `#B3D79F`, `#CBBAE6`, `#F6CD82` |
+| Color pick | `$r[abs(i*3 + j*7) % 5]` |
+| Figure scale | `(0.35 + 0.65*a) * 1.3` → **1.3** at full opacity |
+| Body | path `M-5.2,0 V-9 A5.2,5.2 0 0 1 5.2,-9 V0 A5.2,2.4 0 0 1 -5.2,0 Z`, stroke `1.25` |
+| Head | circle `r=4.3` at `(0, −17.6)`, fill `#fdf6ec` |
+| Foot shadow | ellipse `rx=5.6 ry=2.8`, `#6b5236` @ `0.18` |
+| Paint order | sort by `i − j` (back rows first) |
+| Label | pill near front-right `j(x1,y0) + 22` |
+
+## Animation system
+
+Easing helpers (`gf`):
+
+| Name | Formula |
+| --- | --- |
+| `inOut` | `t<0.5 ? 4t³ : 1 − (−2t+2)³/2` |
+| `out` | `1 − (1−t)³` |
+| `back` | `1 + 2.35(t−1)³ + 1.35(t−1)²` |
+
+Step transition durations (`yf`, ms):
+
+| Phase | Duration | Notes |
+| --- | --- | --- |
+| `exit` | **420** | leaving entities → opacity 0 + lift dump |
+| `move` | **820** | in-place entity diffs + **camera viewBox tween** |
+| `enter` | **680** | new entities; `ease=out`, `liftEase=back` |
+| `stagger` | **130** | delay between successive enters |
+| `draw` | **560** | new link `stroke-dashoffset` draw-in |
+
+Camera tween: delay `exit*0.4` if anything exits else `0`; duration = **`move` (820)**; ease **`inOut`**.
+
+Link draw-in: `draw` goes 0→1 over **560 ms**, delay ≈ `max(fromEnter, toEnter, move*0.6) + 60 + index*90`. Marker appears when `draw > 0.97`.
+
+Tick: `dt = min(0.05, (now−last)/1000)` — **50 ms clamp**.
+
+### Packets
+
+| Parameter | Value |
+| --- | --- |
+| Base speed `Zf` | **155** px/s |
+| Kind multipliers `Qf` | heavy `0.7`, ping `0.85`, slow `0.32` (else `1`) |
+| Spawn | flow `acc += dt * rate`; while `acc ≥ 1` spawn and `--acc` |
+| Settle seed | on scene settle, each flow starts with `acc: 0.6` |
+| Hop dwell | **0.16 s** (opacity 0) between route segments |
+| Arrow inset `kf` | **16** px from path end (and start if `heads=both`) |
+| Bounce-back | if `bounce`, reverse along route; add class `pkt--back` (req fill → `#9fd28f`) |
+| Hold | optional `hold` seconds with `pkt--held` pulse (stroke 1.5↔ 3.4, 0.8 s) |
+| Fail | `Math.random() < link.fail` → burst `fx--fail` (red ring + white ×), remove packet |
+| Success end | burst `fx--ok` (green ring pop 0.45 s) |
+
+Packet shapes:
+
+| Kind | Geometry |
+| --- | --- |
+| `req` (request) | circle **`r=4.3`** |
+| `ping` / `kill` (health) | circle **`r=3.6`** |
+| `heavy` | rect **`12×12`**, `rx=3.5` |
+| `write` | rect **`8.4×8.4`**, `rx=2` |
+| `msg` / `poison` | rect **`9.6×9.6`**, `rx=2.4` |
+| fail burst | ring `r=5` + path `M-3.6,-3.6 L3.6,3.6 M3.6,-3.6 L-3.6,3.6` |
+
+### Block activity
+
+| Effect | Spec |
+| --- | --- |
+| Heat / overload glow | silhouette fill `#f0552f` @ `heat*0.7` + filter `glow` (σ=**9**), plus solid wash @ `heat*0.3`; CSS `.pulse` **1.3 s** ease-in-out infinite |
+| Lift on enter | start lift **120** (default) / crowd **26** / device **40**; ease `back` |
+| Exit lift | type dump e.g. **−22** over exit tween |
+| Active lift (UI) | screen-Y translate while highlighted |
+
+### Reduced motion
+
+`@media (prefers-reduced-motion: reduce)` disables CSS pulses / bursts. When reduced: skip packet motion (static mid-edge markers), skip dash draw-in, camera jumps without tween.
+
 ## Mapping into this repo
 
 Our `src/components/iso/*` mirrors these numbers:
 
-- `project.ts` — iso formula (unscaled z), `NODE_W/D=4`, `NODE_H=46`, outline `1.9`, stride `7`, palette, silhouette radii, shadow σ/`0.26`
-- `shapes.tsx` — Gr/Kr-equivalent clay blocks + pills
-- `isoEdges.ts` — corner radius `9`, mid-height z ≈ `h/2`
-- `IsoSolutionScene.tsx` — arrow marker, packet sizes/speed `155`, grid pattern, fit pad `32` / max zoom `1.6`, edge stroke `1.9`
+- `project.ts` — iso formula (unscaled z), `NODE_W/D=4`, `NODE_H=46`, outline `1.9`, palette, silhouette radii, shadow σ/`0.26`, `EDGE_STROKE_W=2.2`
+- `isoLayout.ts` — footprint gap ≥3 + silhouette separation; hugged floors; edge routes around footprints
+- `shapes.tsx` — Gr/Kr clay blocks, heat glow, client crowd + front pill
+- `isoEdges.ts` — corner radius `9`, face-clipped paths
+- `isoAnim.ts` — `yf`/`Zf`/`Qf`/easings/`dt` clamp
+- `IsoSolutionScene.tsx` — packets, draw-in, camera tween, focus-follow on phone

@@ -7,6 +7,9 @@ import {
   A,
   ACTIVE_LIFT,
   CLAY,
+  CLIENT_D,
+  CLIENT_H,
+  CLIENT_W,
   type ClayColor,
   NODE_D,
   NODE_H,
@@ -152,16 +155,18 @@ function blockShape(
     name?: string;
     type?: ComponentType;
     rtl?: boolean;
+    heat?: number;
   },
 ) {
   const w = opts.w ?? NODE_W;
   const d = opts.d ?? NODE_D;
   const h = opts.h ?? NODE_H;
   const lift = opts.lift ?? 0;
+  const heat = opts.heat ?? 0;
   const geom = clayGeom(gx, gx + w, gy, gy + d, h);
   const gid = `g-${uid}`;
   const pal = CLAY[color];
-  const cx = geom.T.x; // top NW-ish used as label/glyph X — ref uses T[0] which is NW; actually Zr uses n.T[0] = o.x of NW top. Glyph at (i, o) where i = T.x, o = ty.
+  const cx = geom.T.x;
   const labelY = geom.ty + (w * 14 * 0.5 + h) * 0.4;
   const glyphScale = w >= 6 ? 1.15 : w < 3.5 ? 0.8 : 1;
   const { lines, fontSize } = opts.name
@@ -182,6 +187,11 @@ function blockShape(
             <stop offset="1" stopColor={pal.side[1]} />
           </linearGradient>
         </defs>
+        {heat > 0.01 && (
+          <g className="iso-pulse">
+            <path d={geom.sil} fill="#f0552f" opacity={heat * 0.7} filter="url(#iso-glow)" />
+          </g>
+        )}
         <path d={geom.sil} fill={`url(#${gid}-side)`} />
         <path d={geom.right} fill="#3a2a14" opacity={0.05} />
         <path d={geom.top} fill={`url(#${gid}-top)`} />
@@ -204,6 +214,7 @@ function blockShape(
           strokeWidth={2.4}
           strokeLinecap="round"
         />
+        {heat > 0.01 && <path d={geom.sil} fill="#f0552f" opacity={heat * 0.3} />}
         <path d={geom.sil} fill="none" stroke={OUTLINE} strokeWidth={OUTLINE_W} strokeLinejoin="round" />
         {opts.type && (
           <g transform={`translate(${A(cx)} ${A(geom.ty - (lines.length ? 1 : -2))}) scale(${glyphScale})`}>
@@ -374,25 +385,54 @@ function queueShape(
   );
 }
 
+/** Reference crowd palette + iso spacing (ei=1.75). */
+const CROWD_COLORS = ['#F3B47F', '#A9C5E8', '#B3D79F', '#CBBAE6', '#F6CD82'] as const;
+const CROWD_STEP = 1.75;
+const CROWD_COUNT = 15;
+
+function crowdHash(i: number, j: number) {
+  const n = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
 function clientShape(uid: string, gx: number, gy: number, lift: number, name: string, rtl: boolean) {
-  // Crowd platform ~ ref We footprint scaled to our node stride
-  const w = NODE_W * 2.25;
-  const d = NODE_D * 1.5;
-  const slabH = 10;
+  // Raised users platform = reference We (9×6, h=10, radius 8)
+  const w = CLIENT_W;
+  const d = CLIENT_D;
+  const slabH = CLIENT_H;
   const geom = clayGeom(gx, gx + w, gy, gy + d, slabH, 8);
-  const people = [
-    { ox: 0.7, oy: 0.55, c: '#CBBAE6' },
-    { ox: 1.6, oy: 0.4, c: '#F3B47F' },
-    { ox: 2.5, oy: 0.55, c: '#B3D79F' },
-    { ox: 3.4, oy: 0.7, c: '#F6CD82' },
-    { ox: 1.1, oy: 1.25, c: '#A9C5E8' },
-    { ox: 2.0, oy: 1.4, c: '#F3B47F' },
-    { ox: 2.9, oy: 1.25, c: '#A9C5E8' },
-    { ox: 3.8, oy: 1.1, c: '#CBBAE6' },
-  ];
+
+  // Iso grid of people: half-extents inset 0.85, step 1.75 → ~5×3 = 15 figures
+  const cx = gx + w / 2;
+  const cy = gy + d / 2;
+  // (extent/2 − 0.85) / 1.75 → floor → half-count along each iso axis
+  const oi = Math.floor((w / 2 - 0.85) / CROWD_STEP);
+  const oj = Math.floor((d / 2 - 0.85) / CROWD_STEP);
+  type Person = { i: number; j: number; key: number; a: number; color: string };
+  const slots: Person[] = [];
+  for (let i = -oi; i <= oi; i++) {
+    for (let j = -oj; j <= oj; j++) {
+      slots.push({
+        i,
+        j,
+        key: Math.abs(i) + crowdHash(i, j) * 1.6,
+        a: 1,
+        color: CROWD_COLORS[Math.abs(i * 3 + j * 7) % CROWD_COLORS.length],
+      });
+    }
+  }
+  slots.sort((a, b) => a.key - b.key);
+  const visible = slots
+    .map((s, n) => ({ ...s, a: Math.max(0, Math.min(1, CROWD_COUNT - n)) }))
+    .filter(s => s.a > 0.01)
+    // Painter order: back rows first (i − j descending → far first)
+    .sort((a, b) => a.i - a.j - (b.i - b.j));
+
   const { lines, fontSize } = fitNameLines(name || 'Users', 90, 10.5, 10);
+  // Label at front-right of slab (reference: j(x1,y0)+22)
   const labelAt = iso(gx + w, gy, 0);
   const tw = Math.max(...lines.map(l => measureTextWidth(l, fontSize, 700))) + 18 + 15;
+  const pillY = labelAt.y + 22;
 
   return (
     <g key={uid} className="iso-node-shape">
@@ -409,17 +449,24 @@ function clientShape(uid: string, gx: number, gy: number, lift: number, name: st
           </linearGradient>
         </defs>
         <path d={geom.sil} fill={`url(#slab-${uid}-side)`} />
+        <path d={geom.right} fill="#3a2a14" opacity={0.05} />
         <path d={geom.top} fill={`url(#slab-${uid}-top)`} />
         <path d={geom.sil} fill="none" stroke="#3b3631" strokeWidth={1.5} strokeLinejoin="round" />
-        {people.map((p, i) => {
-          const [a, o] = [iso(gx + p.ox, gy + p.oy, slabH).x, iso(gx + p.ox, gy + p.oy, slabH).y];
-          const s = 1.3;
+        {visible.map((p, idx) => {
+          const feet = iso(cx + p.i * CROWD_STEP, cy + p.j * CROWD_STEP, slabH);
+          // scale = (0.35 + 0.65*a) * 1.3 — full opacity → 1.3
+          const s = (0.35 + 0.65 * p.a) * 1.3;
+          const dy = (1 - p.a) * 10;
           return (
-            <g key={`${uid}-p${i}`} transform={`translate(${A(a)} ${A(o)}) scale(${s})`}>
+            <g
+              key={`${uid}-p${idx}`}
+              opacity={p.a}
+              transform={`translate(${A(feet.x)} ${A(feet.y - dy)}) scale(${A(s)})`}
+            >
               <ellipse cx={0} cy={0} rx={5.6} ry={2.8} fill="#6b5236" opacity={0.18} />
               <path
                 d="M-5.2,0 V-9 A5.2,5.2 0 0 1 5.2,-9 V0 A5.2,2.4 0 0 1 -5.2,0 Z"
-                fill={p.c}
+                fill={p.color}
                 stroke={OUTLINE}
                 strokeWidth={1.25}
               />
@@ -427,10 +474,10 @@ function clientShape(uid: string, gx: number, gy: number, lift: number, name: st
             </g>
           );
         })}
-        <g className="pill" transform={`translate(0 22)`}>
+        <g className="pill">
           <rect
             x={labelAt.x - tw / 2}
-            y={labelAt.y - PILL_H / 2 + PILL_SHADOW_DY}
+            y={pillY - PILL_H / 2 + PILL_SHADOW_DY}
             width={tw}
             height={PILL_H}
             rx={PILL_RX}
@@ -438,7 +485,7 @@ function clientShape(uid: string, gx: number, gy: number, lift: number, name: st
           />
           <rect
             x={labelAt.x - tw / 2}
-            y={labelAt.y - PILL_H / 2}
+            y={pillY - PILL_H / 2}
             width={tw}
             height={PILL_H}
             rx={PILL_RX}
@@ -450,7 +497,7 @@ function clientShape(uid: string, gx: number, gy: number, lift: number, name: st
             <text
               key={i}
               x={labelAt.x}
-              y={labelAt.y + fontSize * 0.36 + (i - (lines.length - 1) / 2) * Math.round(fontSize * 1.3)}
+              y={pillY + fontSize * 0.36 + (i - (lines.length - 1) / 2) * Math.round(fontSize * 1.3)}
               textAnchor="middle"
               fontSize={fontSize}
               fontWeight={700}
@@ -489,9 +536,12 @@ export function renderIsoNode(opts: {
   active: boolean;
   dimmed: boolean;
   lang: Lang;
+  /** Overload / queued glow 0..1 (reference heat). */
+  heat?: number;
 }): ReactNode {
   const { id, type, gx, gy, active, dimmed, lang } = opts;
   const lift = active ? ACTIVE_LIFT : 0;
+  const heat = opts.heat ?? (active ? 0.35 : 0);
   const color = clayKey(type);
   const kind = KIND[type];
   const name = paletteLabel(type, lang);
@@ -513,7 +563,7 @@ export function renderIsoNode(opts: {
       body = monitorShape(id, gx, gy, color, lift, name, type, rtl);
       break;
     default:
-      body = blockShape(id, gx, gy, color, { lift, name, type, rtl });
+      body = blockShape(id, gx, gy, color, { lift, name, type, rtl, heat });
   }
 
   return (
@@ -536,8 +586,10 @@ export function renderFloorSlab(opts: {
   const { id, gx, gy, w, d, label, rtl } = opts;
   const h = 10;
   const geom = clayGeom(gx, gx + w, gy, gy + d, h, 8);
+  // Title pill on the front edge of the hugged slab (outside member footprints)
   const title = iso(gx + w / 2, gy + d, 0);
   const tw = Math.min(200, measureTextWidth(label, PILL_FONT, 700) + 18);
+  const pillY = title.y + 12;
   return (
     <g key={id} className="iso-floor" data-floor-id={id}>
       {contactShadow(geom.sil, h, 0, 0.2)}
@@ -558,7 +610,7 @@ export function renderFloorSlab(opts: {
       <g className="pill">
         <rect
           x={title.x - tw / 2}
-          y={title.y + 14 + PILL_SHADOW_DY}
+          y={pillY + PILL_SHADOW_DY}
           width={tw}
           height={PILL_H}
           rx={PILL_RX}
@@ -566,7 +618,7 @@ export function renderFloorSlab(opts: {
         />
         <rect
           x={title.x - tw / 2}
-          y={title.y + 14}
+          y={pillY}
           width={tw}
           height={PILL_H}
           rx={PILL_RX}
@@ -576,7 +628,7 @@ export function renderFloorSlab(opts: {
         />
         <text
           x={title.x}
-          y={title.y + 14 + PILL_H / 2 + PILL_FONT * 0.36}
+          y={pillY + PILL_H / 2 + PILL_FONT * 0.36}
           textAnchor="middle"
           fontSize={PILL_FONT}
           fontWeight={700}

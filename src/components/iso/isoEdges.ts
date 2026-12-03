@@ -1,16 +1,15 @@
-import { EDGE_CORNER_R, NODE_D, NODE_H, NODE_W, iso, roundedPolyline, type IsoPt } from './project';
+import { EDGE_CORNER_R, NODE_H, iso, roundedPolyline, type IsoPt } from './project';
 import type { IsoNode } from './isoLayout';
 
 /**
- * Clip Manhattan grid path endpoints to the facing sides of cube footprints
- * so arrows land on the target face, not through the center.
- * Edge travel height ≈ mid-block (h/2 screen px).
+ * Clip Manhattan grid path endpoints to the facing sides of each node's footprint
+ * so arrows land on the target face and never start inside a block.
  */
 export function buildScreenEdgePath(
   from: IsoNode,
   to: IsoNode,
   gridPath: { x: number; y: number }[],
-  z = NODE_H * 0.5,
+  z = NODE_H * 0.45,
 ): IsoPt[] {
   if (gridPath.length < 2) {
     return faceToFace(from, to, z);
@@ -31,21 +30,21 @@ export function buildScreenEdgePath(
 }
 
 function exitPoint(node: IsoNode, dx: number, dy: number) {
-  const cx = node.gx + NODE_W / 2;
-  const cy = node.gy + NODE_D / 2;
+  const cx = node.gx + node.w / 2;
+  const cy = node.gy + node.d / 2;
   if (Math.abs(dx) >= Math.abs(dy)) {
-    return { x: cx + Math.sign(dx || 1) * (NODE_W / 2), y: cy };
+    return { x: cx + Math.sign(dx || 1) * (node.w / 2), y: cy };
   }
-  return { x: cx, y: cy + Math.sign(dy || 1) * (NODE_D / 2) };
+  return { x: cx, y: cy + Math.sign(dy || 1) * (node.d / 2) };
 }
 
 function enterPoint(node: IsoNode, dx: number, dy: number) {
-  const cx = node.gx + NODE_W / 2;
-  const cy = node.gy + NODE_D / 2;
+  const cx = node.gx + node.w / 2;
+  const cy = node.gy + node.d / 2;
   if (Math.abs(dx) >= Math.abs(dy)) {
-    return { x: cx - Math.sign(dx || 1) * (NODE_W / 2), y: cy };
+    return { x: cx - Math.sign(dx || 1) * (node.w / 2), y: cy };
   }
-  return { x: cx, y: cy - Math.sign(dy || 1) * (NODE_D / 2) };
+  return { x: cx, y: cy - Math.sign(dy || 1) * (node.d / 2) };
 }
 
 function faceToFace(from: IsoNode, to: IsoNode, z: number): IsoPt[] {

@@ -1359,6 +1359,86 @@ body.sheet-open .floating-bar {
   height: clamp(360px, 62vh, 720px);
 }
 
+.iso-pulse {
+  animation: 1.3s ease-in-out infinite iso-pulse;
+}
+
+@keyframes iso-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.iso-packet--back circle {
+  fill: #9fd28f;
+}
+
+.iso-fx-ring,
+.iso-fx-x {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+
+.iso-fx--fail .iso-fx-ring {
+  animation: 0.65s ease-out forwards iso-fx-burst;
+}
+
+.iso-fx--fail .iso-fx-x {
+  animation: 0.65s ease-out forwards iso-fx-fade;
+}
+
+.iso-fx--ok .iso-fx-ring {
+  animation: 0.45s ease-out forwards iso-fx-pop;
+}
+
+@keyframes iso-fx-burst {
+  0% {
+    opacity: 1;
+    transform: scale(0.7);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+@keyframes iso-fx-fade {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes iso-fx-pop {
+  0% {
+    opacity: 1;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iso-pulse,
+  .iso-fx--fail .iso-fx-ring,
+  .iso-fx--fail .iso-fx-x,
+  .iso-fx--ok .iso-fx-ring {
+    animation: none !important;
+  }
+}
+
 .walkthrough__canvas-wrap--iso-loading {
   display: grid;
   place-items: center;

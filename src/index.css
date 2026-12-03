@@ -1354,6 +1354,9 @@ body.sheet-open .floating-bar {
 
 .walkthrough__canvas-wrap--iso {
   background: #f7f3ec;
+  /* Give the clay scene real vertical room on desktop */
+  min-height: clamp(320px, 60vh, 640px);
+  height: clamp(320px, 60vh, 640px);
 }
 
 .walkthrough__canvas-wrap--iso-loading {
@@ -1455,6 +1458,11 @@ body.sheet-open .floating-bar {
   .walkthrough__canvas-wrap {
     min-height: 280px;
     height: min(52vh, 520px);
+  }
+
+  .walkthrough__canvas-wrap--iso {
+    min-height: min(60vh, 640px);
+    height: min(62vh, 640px);
   }
 
   .walkthrough__panel {

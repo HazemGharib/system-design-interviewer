@@ -1,6 +1,6 @@
 import type { ComponentType } from '../../types';
 import type { WalkthroughBlock, WalkthroughContainer, WalkthroughEdge } from '../../interactive/solutionFlows';
-import { iso, NODE_D, NODE_W, painterKey } from './project';
+import { COL_STRIDE, NODE_D, NODE_W, ROW_STRIDE, iso, painterKey } from './project';
 
 export type IsoNode = {
   id: string;
@@ -22,60 +22,46 @@ export type IsoFloor = {
 };
 
 export type IsoEdge = WalkthroughEdge & {
-  /** Orthogonal waypoints in iso grid space (centers). */
   gridPath: { x: number; y: number }[];
 };
 
-const GAP = 1.15;
+export type IsoLayoutOpts = {
+  /** Phone: stack layers vertically (layer → gy) for legibility. */
+  vertical?: boolean;
+};
 
 /**
- * Map layered walkthrough blocks onto an isometric grid.
- * layer (from unique screen-x or screen-y depending on orientation sense) → gx
- * index within layer → gy
- * Container members stay clustered; floors wrap with padding and never share cells.
+ * Map layered walkthrough blocks onto a generous isometric grid.
+ * Desktop: layer → gx (left→right), index → gy
+ * Phone vertical: layer → gy (top→bottom), index → gx
+ * Container bands never overlap.
  */
 export function buildIsoScene(
   blocks: WalkthroughBlock[],
   containers: WalkthroughContainer[],
   edges: WalkthroughEdge[],
+  opts: IsoLayoutOpts = {},
 ): { nodes: IsoNode[]; floors: IsoFloor[]; isoEdges: IsoEdge[] } {
-  // Discrete columns from original layout x (or y if stacked)
+  const vertical = !!opts.vertical;
   const xs = [...new Set(blocks.map(b => Math.round(b.x)))].sort((a, b) => a - b);
   const colIndex = new Map(xs.map((x, i) => [x, i]));
 
-  // Group by container membership for gy packing
   const memberOf = new Map<string, string>();
   for (const c of containers) {
     for (const id of c.memberIds) memberOf.set(id, c.id);
   }
 
-  // Assign provisional (col, row) from screen coords
-  const byCol = new Map<number, WalkthroughBlock[]>();
-  for (const b of blocks) {
-    const col = colIndex.get(Math.round(b.x)) ?? 0;
-    const list = byCol.get(col) || [];
-    list.push(b);
-    byCol.set(col, list);
-  }
-  for (const list of byCol.values()) list.sort((a, b) => a.y - b.y || a.x - b.x);
-
-  const nodes: IsoNode[] = [];
-  const nodeMap = new Map<string, IsoNode>();
-
-  // Pack rows: keep container bands separate so floors don't overlap
   const containerOrder = [...containers]
     .filter(c => c.memberIds.length)
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .map(c => c.id);
   const bandOf = new Map<string, number>();
   containerOrder.forEach((id, i) => bandOf.set(id, i));
-  const unassignedBand = containerOrder.length; // shared strip
+  const unassignedBand = containerOrder.length;
 
+  // Band packing along the "cross" axis so containers stay separate
   const bandRowBase: number[] = [];
   let rowCursor = 0;
-  const bandHeight = new Map<number, number>();
-
-  // Measure max rows needed per band
   for (let band = 0; band <= unassignedBand; band++) {
     const bandBlocks = blocks.filter(b => {
       const cid = memberOf.get(b.id);
@@ -88,12 +74,13 @@ export function buildIsoScene(
       perCol.set(col, (perCol.get(col) || 0) + 1);
     }
     const h = Math.max(1, ...perCol.values(), 1);
-    bandHeight.set(band, h);
     bandRowBase.push(rowCursor);
-    rowCursor += h + 1.2; // gap between bands
+    rowCursor += h + 1.6; // generous band gap
   }
 
-  const colCounters = new Map<string, number>(); // `${band}:${col}` → next row
+  const colCounters = new Map<string, number>();
+  const nodes: IsoNode[] = [];
+  const nodeMap = new Map<string, IsoNode>();
 
   for (const b of blocks) {
     const col = colIndex.get(Math.round(b.x)) ?? 0;
@@ -102,13 +89,25 @@ export function buildIsoScene(
     const key = `${band}:${col}`;
     const rowLocal = colCounters.get(key) || 0;
     colCounters.set(key, rowLocal + 1);
-    const gy = bandRowBase[band] + rowLocal;
-    const gx = col * (NODE_W + GAP);
+    const layer = col;
+    const cross = bandRowBase[band] + rowLocal;
+
+    let gx: number;
+    let gy: number;
+    if (vertical) {
+      // Phone: flow top→bottom by layer; cross axis is horizontal
+      gx = cross * COL_STRIDE;
+      gy = layer * ROW_STRIDE;
+    } else {
+      gx = layer * COL_STRIDE;
+      gy = cross * ROW_STRIDE;
+    }
+
     const node: IsoNode = {
       id: b.id,
       type: b.type,
       gx,
-      gy: gy * (NODE_D + GAP * 0.85),
+      gy,
       depth: painterKey(gx, gy),
     };
     nodes.push(node);
@@ -129,10 +128,12 @@ export function buildIsoScene(
         depth: -999,
       };
     }
-    const minX = Math.min(...members.map(m => m.gx)) - 0.55;
-    const minY = Math.min(...members.map(m => m.gy)) - 0.55;
-    const maxX = Math.max(...members.map(m => m.gx + NODE_W)) + 0.55;
-    const maxY = Math.max(...members.map(m => m.gy + NODE_D)) + 0.55;
+    // Tight pad — thin raised platform under members only (not a huge diamond)
+    const pad = 0.45;
+    const minX = Math.min(...members.map(m => m.gx)) - pad;
+    const minY = Math.min(...members.map(m => m.gy)) - pad;
+    const maxX = Math.max(...members.map(m => m.gx + NODE_W)) + pad;
+    const maxY = Math.max(...members.map(m => m.gy + NODE_D)) + pad;
     return {
       id: c.id,
       label: c.label,
@@ -141,20 +142,19 @@ export function buildIsoScene(
       w: maxX - minX,
       d: maxY - minY,
       memberIds: c.memberIds,
-      depth: painterKey(minX, minY) - 10,
+      depth: painterKey(minX, minY) - 20,
     };
   });
 
-  // Ensure floors don't overlap: if they do, nudge later floors down in gy
-  floors.sort((a, b) => a.gy - b.gy);
+  // Separate overlapping floors along gy
+  floors.sort((a, b) => a.gy - b.gy || a.gx - b.gx);
   for (let i = 1; i < floors.length; i++) {
     const prev = floors[i - 1];
     const cur = floors[i];
     const overlapX = Math.min(prev.gx + prev.w, cur.gx + cur.w) - Math.max(prev.gx, cur.gx);
     const overlapY = Math.min(prev.gy + prev.d, cur.gy + cur.d) - Math.max(prev.gy, cur.gy);
-    if (overlapX > 0 && overlapY > 0) {
-      const shift = overlapY + 0.8;
-      const dy = shift;
+    if (overlapX > 0.1 && overlapY > 0.1) {
+      const dy = overlapY + 1.4;
       cur.gy += dy;
       for (const id of cur.memberIds) {
         const n = nodeMap.get(id);
@@ -163,7 +163,7 @@ export function buildIsoScene(
           n.depth = painterKey(n.gx, n.gy);
         }
       }
-      cur.depth = painterKey(cur.gx, cur.gy) - 10;
+      cur.depth = painterKey(cur.gx, cur.gy) - 20;
     }
   }
 
@@ -176,11 +176,12 @@ export function buildIsoScene(
       const ay = a.gy + NODE_D / 2;
       const bx = b.gx + NODE_W / 2;
       const by = b.gy + NODE_D / 2;
-      // Manhattan in grid space
-      if (Math.abs(ax - bx) < 0.01 || Math.abs(ay - by) < 0.01) {
+      if (Math.abs(ax - bx) < 0.05 || Math.abs(ay - by) < 0.05) {
         gridPath.push({ x: ax, y: ay }, { x: bx, y: by });
+      } else if (vertical) {
+        // Prefer vertical-then-horizontal on phones
+        gridPath.push({ x: ax, y: ay }, { x: ax, y: by }, { x: bx, y: by });
       } else {
-        // Prefer routing around: go in x then y, or via a clear mid
         gridPath.push({ x: ax, y: ay }, { x: bx, y: ay }, { x: bx, y: by });
       }
     }
@@ -193,7 +194,6 @@ export function buildIsoScene(
   return { nodes, floors, isoEdges };
 }
 
-/** Center of a node footprint in iso screen space (z=0). */
 export function nodeCenterScreen(n: IsoNode, z = 0) {
   return iso(n.gx + NODE_W / 2, n.gy + NODE_D / 2, z);
 }

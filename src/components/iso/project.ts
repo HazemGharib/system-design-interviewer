@@ -3,11 +3,15 @@
 export type IsoPt = { x: number; y: number };
 export type Vec3 = { x: number; y: number; z: number };
 
-/** Screen coords: iso(x,y,z)=[14*(x+y), 7*(x-y)-z] */
+/**
+ * Screen coords from isometric world.
+ * Base 2:1: [14*(x+y), 7*(x-y)]. Height uses the same 14px/unit scale so
+ * NODE_H≈2.8–3.0 yields tall clay sides (~40px), not flat tiles.
+ */
 export function iso(x: number, y: number, z = 0): IsoPt {
   return {
     x: 14 * (x + y),
-    y: 7 * (x - y) - z,
+    y: 7 * (x - y) - 14 * z,
   };
 }
 
@@ -68,9 +72,8 @@ export function roundedBoxSilhouette(
   d: number,
   h: number,
   z0: number,
-  r = 5.5,
+  r = 7,
 ): string {
-  // Clockwise hexagon silhouette: left-bottom → front → right-bottom → right-top → back-top → left-top
   const c = boxCorners(gx, gy, w, d, h, z0);
   const ring: IsoPt[] = [c.b010, c.b000, c.b100, c.t100, c.t110, c.t010];
   return roundedPolygonPath(ring, r);
@@ -115,29 +118,24 @@ export function topFaceMatrix(gx: number, gy: number, zTop: number): string {
   return `matrix(${a / 14},${b / 14},${c / 14},${d / 14},${o.x},${o.y})`;
 }
 
-/** Front-face matrix (left+right vertical plane approx) for monospace labels on the “wall”. */
-export function frontFaceMatrix(gx: number, gy: number, z0: number, h: number): string {
-  // Place text on the front-left vertical face midpoint, skewed to match iso
-  const o = iso(gx, gy + 0.15, z0 + h * 0.35);
-  const u = iso(gx + 1, gy + 0.15, z0 + h * 0.35); // +x along front
-  const v = iso(gx, gy + 0.15, z0 + h * 0.35 + 1); // +z up (screen -y)
-  const a = u.x - o.x;
-  const b = u.y - o.y;
-  const c = v.x - o.x;
-  const d = v.y - o.y;
-  return `matrix(${a / 14},${b / 14},${c / 14},${d / 14},${o.x},${o.y})`;
-}
-
 export function painterKey(gx: number, gy: number, z = 0): number {
   return gx - gy + z * 0.01;
 }
 
+/** Chunky clay footprint — tall sides (~3 grid units × 14px ≈ 42px). */
 export const CELL = 1;
-export const NODE_W = 2.45;
-export const NODE_D = 2.45;
-export const NODE_H = 2.15;
-export const ACTIVE_LIFT = 0.7;
+export const NODE_W = 3.6;
+export const NODE_D = 3.6;
+export const NODE_H = 3.85;
+export const ACTIVE_LIFT = 0.35;
 export const OUTLINE = '#2A2622';
-export const OUTLINE_W = 2.45;
+export const OUTLINE_W = 2.55;
 export const SCENE_BG = '#F7F3EC';
 export const GRID_STROKE = '#E4DDD1';
+
+/**
+ * Center-to-center spacing. Keep compact enough that Fit-All zooms nodes large
+ * (~15–20% of viewport width) while still leaving clear gutters.
+ */
+export const COL_STRIDE = 5.5;
+export const ROW_STRIDE = 5.2;

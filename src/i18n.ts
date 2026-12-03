@@ -172,6 +172,9 @@ export const UI_STRINGS = {
   walkthroughView2d: { ar: 'مسطح', en: '2D' },
   walkthroughFitAll: { ar: 'عرض الكل', en: 'Fit all' },
   walkthroughLoading3d: { ar: 'بيتحمّل المشهد…', en: 'Loading scene…' },
+  isoLegendRequest: { ar: 'طلب', en: 'request' },
+  isoLegendResponse: { ar: 'رد', en: 'response' },
+  isoLegendFailed: { ar: 'فشل', en: 'failed' },
 
 
   // Capacity calculator

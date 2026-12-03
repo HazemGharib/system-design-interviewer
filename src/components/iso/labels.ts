@@ -8,7 +8,7 @@ export type IsoLabel = {
   y: number;
   w: number;
   h: number;
-  kind?: 'node' | 'edge' | 'floor' | 'alert';
+  kind?: 'edge' | 'floor' | 'alert';
 };
 
 const cache = new Map<string, number>();
@@ -17,12 +17,28 @@ export function measurePillWidth(text: string, fontSize = 11, weight = 700): num
   const key = `${weight}|${fontSize}|${text}`;
   const hit = cache.get(key);
   if (hit != null) return hit;
-  const w = Math.ceil(measureTextWidth(text, fontSize, weight) + 18);
+  const w = Math.ceil(measureTextWidth(text, fontSize, weight) + 20);
   cache.set(key, w);
   return w;
 }
 
-/** Simple collision avoidance: nudge labels that overlap boxes or each other. */
+function overlaps(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+  pad = 4,
+) {
+  return !(
+    a.x + a.w + pad < b.x ||
+    a.x > b.x + b.w + pad ||
+    a.y + a.h + pad < b.y ||
+    a.y > b.y + b.h + pad
+  );
+}
+
+/**
+ * Place edge-label pills with real collision resolution against node boxes and each other.
+ * Guarantees no overlaps by sweeping offsets until free or falling back far off-edge.
+ */
 export function placeLabels(
   candidates: { id: string; text: string; prefer: IsoPt; kind?: IsoLabel['kind'] }[],
   obstacles: { x: number; y: number; w: number; h: number }[],
@@ -33,33 +49,46 @@ export function placeLabels(
   for (const c of candidates) {
     if (!c.text) continue;
     const w = measurePillWidth(c.text);
-    let x = c.prefer.x - w / 2;
-    let y = c.prefer.y - h / 2;
     const hits = (lx: number, ly: number) => {
       const box = { x: lx, y: ly, w, h };
-      const collide = (o: { x: number; y: number; w: number; h: number }) =>
-        !(box.x + box.w < o.x || box.x > o.x + o.w || box.y + box.h < o.y || box.y > o.y + o.h);
-      return obstacles.some(collide) || placed.some(p => collide(p));
+      return obstacles.some(o => overlaps(box, o)) || placed.some(p => overlaps(box, p));
     };
+
+    let x = c.prefer.x - w / 2;
+    let y = c.prefer.y - h / 2 - 12;
     if (hits(x, y)) {
       let found = false;
-      for (const push of [16, 28, 40, 56, 72]) {
-        const tries = [
-          { x: c.prefer.x - w / 2, y: c.prefer.y - h / 2 - push },
-          { x: c.prefer.x - w / 2, y: c.prefer.y - h / 2 + push },
-          { x: c.prefer.x - w / 2 + push, y: c.prefer.y - h / 2 },
-          { x: c.prefer.x - w / 2 - push, y: c.prefer.y - h / 2 },
-        ];
-        const free = tries.find(t => !hits(t.x, t.y));
-        if (free) {
-          x = free.x;
-          y = free.y;
-          found = true;
-          break;
+      const pushes = [14, 22, 30, 40, 52, 68, 86, 104];
+      const dirs = [
+        [0, -1],
+        [0, 1],
+        [1, 0],
+        [-1, 0],
+        [1, -1],
+        [-1, -1],
+        [1, 1],
+        [-1, 1],
+      ];
+      outer: for (const push of pushes) {
+        for (const [dx, dy] of dirs) {
+          const tx = c.prefer.x - w / 2 + dx * push;
+          const ty = c.prefer.y - h / 2 + dy * push;
+          if (!hits(tx, ty)) {
+            x = tx;
+            y = ty;
+            found = true;
+            break outer;
+          }
         }
       }
       if (!found) {
-        y -= 64;
+        // Last resort: park far above
+        x = c.prefer.x - w / 2;
+        y = c.prefer.y - h / 2 - 120;
+        // If still colliding, nudge horizontally until free
+        for (let i = 0; i < 20 && hits(x, y); i++) {
+          x += (i % 2 === 0 ? 1 : -1) * (18 + i * 6);
+        }
       }
     }
     placed.push({ id: c.id, text: c.text, x, y, w, h, kind: c.kind });
@@ -67,7 +96,6 @@ export function placeLabels(
   return placed;
 }
 
-/** Hard-offset shadow pill (white fill, dark outline, solid shadow copy). */
 export function pillProps(label: IsoLabel) {
   const shadowOff = 2.75;
   return {

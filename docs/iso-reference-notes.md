@@ -123,11 +123,22 @@ Ink / hard-shadow fill: `#211e1b` / `#1c1a17`. Scene paper feel: warm off-white 
 | --- | --- |
 | Side margin `Sf` | **`16`** CSS px |
 | Fit formula | `zoom = min(1.6, (W−32)/contentW, (H−32)/contentH)` |
-| Zoom quantize | `max(0.3, floor(z*20)/20)` |
+| Zoom quantize | `floor(z*20)/20` (never above fitted scale) |
 | Max zoom `bf` | **`1.6`** |
-| Min zoom floor | `0.3` |
+| Min zoom floor | Prefer `0.3` when content fits; allow down to **`0.12`** so Fit-all / focus never crop |
 | HUD dock pad `Tf` | `{ x: 10, top: 16, bottom: 10 }` |
 | Card clear pad `Ef` | `12` |
+| Initial view | **Fit all** (whole graph, centered) |
+| Step camera | Tween to active-node bounds (`move` 820ms, `inOut`); packets only on active links |
+
+## Composition (v30)
+
+| Parameter | Value |
+| --- | --- |
+| Packing | Global topo layers L→R (or T→B when vertical); Client column beside first hop |
+| Inter-column gap | `4` gu (clears 4×4 AABB); after Client **`6`** gu |
+| Container hug | Member footprint bbox + **`2`** gu pad; title pill on front edge |
+| Step reveal | Cumulative entities/links through current step; enter lift + stagger; dim inactive |
 
 ## Typical lesson layout (Load Balancing)
 

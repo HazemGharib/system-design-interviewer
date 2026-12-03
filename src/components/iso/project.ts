@@ -101,7 +101,8 @@ export const PILL_H = 21;
 export const PILL_STROKE_W = 1.3;
 export const PILL_SHADOW_DY = 2;
 export const PILL_FONT = 10.5;
-export const FIT_SIDE_PAD = 24;
+/** Reference Sf — side margin used when fitting the viewBox. */
+export const FIT_SIDE_PAD = 16;
 export const MAX_ZOOM = 1.6;
 export const ARROW_INSET = 16;
 

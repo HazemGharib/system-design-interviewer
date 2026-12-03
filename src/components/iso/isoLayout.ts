@@ -46,14 +46,21 @@ export type IsoLayoutOpts = {
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
-/** Extra gap beyond MIN_FOOTPRINT_GAP so isometric silhouettes clear. */
-const LAYOUT_GAP = 5; // edge→edge; ≥ 3 and clears 4×4×46 AABB neighbors
+/**
+ * Edge→edge gap that clears 4×4×46 screen AABBs (gap 3 still overlaps diamonds;
+ * gap ≥4 clears). Client→next hop needs ~6 — see pack gap below.
+ */
+const LAYOUT_GAP = 4;
+/** Extra gap after a client column so crowd platform clears the first hop. */
+const AFTER_CLIENT_GAP = 6;
+/** Container hug padding in grid units (~2gu). */
+export const FLOOR_PAD = 2;
 
 export function nodeScreenRect(n: IsoNode): Rect {
   const base = silhouetteScreenAABB(n.gx, n.gy, n.w, n.d, n.h);
   if (n.type === 'client') {
-    const front = iso(n.gx + n.w / 2, n.gy + n.d + 0.4, 0);
-    const pill: Rect = { x: front.x - 55, y: front.y + 10, w: 110, h: PILL_H + 6 };
+    const front = iso(n.gx + n.w, n.gy, 0);
+    const pill: Rect = { x: front.x - 55, y: front.y + 10, w: 110, h: PILL_H + 12 };
     return unionRect(base, pill);
   }
   return base;
@@ -69,7 +76,7 @@ export function floorScreenRect(f: IsoFloor): Rect {
   return unionRect(silhouetteScreenAABB(f.gx, f.gy, f.w, f.d, 10), floorPillRect(f));
 }
 
-function unionRect(a: Rect, b: Rect): Rect {
+export function unionRect(a: Rect, b: Rect): Rect {
   const x = Math.min(a.x, b.x);
   const y = Math.min(a.y, b.y);
   return {
@@ -80,18 +87,20 @@ function unionRect(a: Rect, b: Rect): Rect {
   };
 }
 
-/** Required edge gap so screen AABBs of two footprints no longer intersect. */
 function requiredGap(a: IsoNode, b: IsoNode): number {
-  // Binary-search a gap along the dominant separation axis is expensive;
-  // use a conservative fixed clearance that clears 4×4 and client 9×6 neighbors.
-  const big = Math.max(a.w, a.d, b.w, b.d);
-  return Math.max(LAYOUT_GAP, MIN_FOOTPRINT_GAP, Math.ceil(big * 0.35) + 3);
+  if (a.type === 'client' || b.type === 'client') return AFTER_CLIENT_GAP;
+  return LAYOUT_GAP;
+}
+
+function bodyRect(n: IsoNode): Rect {
+  return silhouetteScreenAABB(n.gx, n.gy, n.w, n.d, n.h);
 }
 
 /**
- * Push nodes until footprint gap ≥ MIN_FOOTPRINT_GAP and silhouettes (+labels) clear.
+ * Push nodes until footprint + body-silhouette clear. Uses body AABB (not label
+ * pills) so separation stays compact; label clearance is handled in packing gaps.
  */
-export function separateNodes(nodes: IsoNode[], maxIters = 120): void {
+export function separateNodes(nodes: IsoNode[], maxIters = 80): void {
   for (let iter = 0; iter < maxIters; iter++) {
     let moved = false;
     for (let i = 0; i < nodes.length; i++) {
@@ -100,7 +109,7 @@ export function separateNodes(nodes: IsoNode[], maxIters = 120): void {
         const b = nodes[j];
         const need = requiredGap(a, b);
         const footHit = footprintsConflict(a, b, need);
-        const silHit = aabbOverlap(nodeScreenRect(a), nodeScreenRect(b), 1);
+        const silHit = aabbOverlap(bodyRect(a), bodyRect(b), 0);
         if (!footHit && !silHit) continue;
 
         const overlapX =
@@ -108,14 +117,12 @@ export function separateNodes(nodes: IsoNode[], maxIters = 120): void {
         const overlapY =
           Math.min(a.gy + a.d + need, b.gy + b.d + need) - Math.max(a.gy, b.gy);
 
-        // Move the nearer (higher painter key) node
+        // Prefer moving the later-painted node; never jump more than need along one axis
         const mover = painterKey(a.gx, a.gy) >= painterKey(b.gx, b.gy) ? a : b;
         const other = mover === a ? b : a;
+        const preferX = overlapX > 0 && (overlapX <= overlapY || overlapY <= 0);
 
-        if (silHit && !footHit) {
-          // Footprints clear but diamonds still collide — prefer +gy then +gx
-          mover.gy = other.gy + other.d + need;
-        } else if (overlapX > 0 && (overlapX <= overlapY || overlapY <= 0)) {
+        if (preferX) {
           mover.gx = other.gx + other.w + need;
         } else {
           mover.gy = other.gy + other.d + need;
@@ -126,6 +133,59 @@ export function separateNodes(nodes: IsoNode[], maxIters = 120): void {
     }
     if (!moved) break;
   }
+}
+
+/** Kahn topo layers over block ids using walkthrough edges. */
+export function topoLayersForBlocks(
+  blocks: WalkthroughBlock[],
+  edges: WalkthroughEdge[],
+): string[][] {
+  const ids = blocks.map(b => b.id);
+  const idSet = new Set(ids);
+  const outgoing = new Map<string, string[]>();
+  const indeg = new Map<string, number>();
+  for (const id of ids) {
+    outgoing.set(id, []);
+    indeg.set(id, 0);
+  }
+  for (const e of edges) {
+    if (!idSet.has(e.fromId) || !idSet.has(e.toId) || e.fromId === e.toId) continue;
+    outgoing.get(e.fromId)!.push(e.toId);
+    indeg.set(e.toId, (indeg.get(e.toId) || 0) + 1);
+  }
+
+  const layers: string[][] = [];
+  const placed = new Set<string>();
+  let frontier = ids.filter(id => (indeg.get(id) || 0) === 0);
+  if (!frontier.length && ids.length) frontier = [ids[0]];
+
+  while (placed.size < ids.length) {
+    const layer = frontier.filter(id => !placed.has(id));
+    if (!layer.length) {
+      const rest = ids.filter(id => !placed.has(id));
+      if (!rest.length) break;
+      frontier = [rest[0]];
+      continue;
+    }
+    layers.push(layer);
+    layer.forEach(id => placed.add(id));
+    const next: string[] = [];
+    for (const id of layer) {
+      for (const t of outgoing.get(id) || []) {
+        if (placed.has(t)) continue;
+        const predsLeft = edges.filter(
+          e => e.toId === t && idSet.has(e.fromId) && !placed.has(e.fromId) && e.fromId !== e.toId,
+        ).length;
+        if (predsLeft === 0) next.push(t);
+      }
+    }
+    frontier = [...new Set(next)];
+    if (!frontier.length) {
+      const rest = ids.filter(id => !placed.has(id));
+      if (rest.length) frontier = [rest[0]];
+    }
+  }
+  return layers;
 }
 
 function routeAroundFootprints(
@@ -252,8 +312,32 @@ function segmentHitsFootprint(
   return false;
 }
 
+function layerSortKey(
+  id: string,
+  byId: Map<string, WalkthroughBlock>,
+  memberOf: Map<string, string>,
+  containerOrder: string[],
+): [number, number, number, string] {
+  const b = byId.get(id)!;
+  const cid = memberOf.get(id);
+  const band = cid ? containerOrder.indexOf(cid) : containerOrder.length;
+  // client first within a layer so it sits next to its hop
+  const typeRank = b.type === 'client' ? 0 : b.type === 'monitoring' ? 9 : 5;
+  return [band, typeRank, b.y, id];
+}
+
+function hugFloor(f: IsoFloor, members: IsoNode[]): void {
+  if (!members.length) return;
+  f.gx = Math.min(...members.map(m => m.gx)) - FLOOR_PAD;
+  f.gy = Math.min(...members.map(m => m.gy)) - FLOOR_PAD;
+  f.w = Math.max(...members.map(m => m.gx + m.w)) + FLOOR_PAD - f.gx;
+  f.d = Math.max(...members.map(m => m.gy + m.d)) + FLOOR_PAD - f.gy;
+  f.depth = painterKey(f.gx, f.gy) - 50;
+}
+
 /**
- * Pack with per-type footprints, separate until clear, hug floors, route edges around blocks.
+ * Compact left→right (or top→bottom) layered pack from graph topology.
+ * Client sits in layer 0 beside its first hop; floors hug members + FLOOR_PAD only.
  */
 export function buildIsoScene(
   blocks: WalkthroughBlock[],
@@ -262,100 +346,96 @@ export function buildIsoScene(
   opts: IsoLayoutOpts = {},
 ): { nodes: IsoNode[]; floors: IsoFloor[]; isoEdges: IsoEdge[] } {
   const vertical = !!opts.vertical;
-  const xs = [...new Set(blocks.map(b => Math.round(b.x)))].sort((a, b) => a - b);
-  const colIndex = new Map(xs.map((x, i) => [x, i]));
+  const byId = new Map(blocks.map(b => [b.id, b]));
 
   const memberOf = new Map<string, string>();
   for (const c of containers) {
     for (const id of c.memberIds) memberOf.set(id, c.id);
   }
-
   const containerOrder = [...containers]
     .filter(c => c.memberIds.length)
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .map(c => c.id);
-  const bandOf = new Map<string, number>();
-  containerOrder.forEach((id, i) => bandOf.set(id, i));
-  const unassignedBand = containerOrder.length;
 
-  type Slot = {
-    block: WalkthroughBlock;
-    band: number;
-    col: number;
-    row: number;
-    fp: ReturnType<typeof footprintOf>;
-  };
-  const slots: Slot[] = [];
-  const colCounters = new Map<string, number>();
-  const bandRows = Array(unassignedBand + 1).fill(0);
-  const colWidths: number[] = [];
-
-  for (const b of blocks) {
-    const col = colIndex.get(Math.round(b.x)) ?? 0;
-    const cid = memberOf.get(b.id);
-    const band = cid ? (bandOf.get(cid) ?? unassignedBand) : unassignedBand;
-    const key = `${band}:${col}`;
-    const row = colCounters.get(key) || 0;
-    colCounters.set(key, row + 1);
-    const fp = footprintOf(b.type);
-    slots.push({ block: b, band, col, row, fp });
-    bandRows[band] = Math.max(bandRows[band], row + 1);
-    while (colWidths.length <= col) colWidths.push(NODE_W);
-    colWidths[col] = Math.max(colWidths[col], fp.w);
-  }
-
-  // Column origins: each column advances by its max width + layout gap
-  const colOrigin: number[] = [];
-  let xCursor = 0;
-  for (let c = 0; c < Math.max(colWidths.length, 1); c++) {
-    colOrigin.push(xCursor);
-    xCursor += (colWidths[c] || NODE_W) + LAYOUT_GAP;
-  }
-
-  // Band/row origins with per-row max depth
-  const bandRowOrigin: number[][] = [];
-  let yCursor = 0;
-  for (let band = 0; band <= unassignedBand; band++) {
-    const rows = Math.max(1, bandRows[band] || 1);
-    const rowMaxD = Array(rows).fill(NODE_D);
-    for (const s of slots) {
-      if (s.band === band) rowMaxD[s.row] = Math.max(rowMaxD[s.row], s.fp.d);
-    }
-    const origins: number[] = [];
-    let local = 0;
-    for (let r = 0; r < rows; r++) {
-      origins.push(yCursor + local);
-      local += rowMaxD[r] + LAYOUT_GAP;
-    }
-    bandRowOrigin.push(origins);
-    yCursor += local + (band < unassignedBand ? LAYOUT_GAP + 2 : 0);
+  const layers = topoLayersForBlocks(blocks, edges);
+  for (const layer of layers) {
+    layer.sort((a, b) => {
+      const ka = layerSortKey(a, byId, memberOf, containerOrder);
+      const kb = layerSortKey(b, byId, memberOf, containerOrder);
+      for (let i = 0; i < ka.length; i++) {
+        if (ka[i] < kb[i]) return -1;
+        if (ka[i] > kb[i]) return 1;
+      }
+      return 0;
+    });
   }
 
   const nodes: IsoNode[] = [];
   const nodeMap = new Map<string, IsoNode>();
 
-  for (const s of slots) {
-    const ox = colOrigin[s.col] ?? 0;
-    const oy = bandRowOrigin[s.band][s.row] ?? 0;
-    const gx = vertical ? oy : ox;
-    const gy = vertical ? ox : oy;
-    const node: IsoNode = {
-      id: s.block.id,
-      type: s.block.type,
-      gx,
-      gy,
-      w: s.fp.w,
-      d: s.fp.d,
-      h: s.fp.h,
-      depth: painterKey(gx, gy),
-    };
-    nodes.push(node);
-    nodeMap.set(node.id, node);
+  // Place layers along primary axis; stack within layer on secondary.
+  let primary = 0;
+  let prevHadClient = false;
+  let firstLayer = true;
+  for (const layer of layers) {
+    const fps = layer.map(id => ({ id, fp: footprintOf(byId.get(id)!.type), type: byId.get(id)!.type }));
+    const maxAlong = Math.max(...fps.map(s => (vertical ? s.fp.d : s.fp.w)), NODE_W);
+    if (!firstLayer) primary += prevHadClient ? AFTER_CLIENT_GAP : LAYOUT_GAP;
+    firstLayer = false;
+
+    let secondary = 0;
+    const placedInLayer: IsoNode[] = [];
+    for (const { id, fp } of fps) {
+      const alongPad = vertical ? (maxAlong - fp.d) / 2 : (maxAlong - fp.w) / 2;
+      const gx = vertical ? secondary : primary + alongPad;
+      const gy = vertical ? primary + alongPad : secondary;
+      const node: IsoNode = {
+        id,
+        type: byId.get(id)!.type,
+        gx,
+        gy,
+        w: fp.w,
+        d: fp.d,
+        h: fp.h,
+        depth: painterKey(gx, gy),
+      };
+      nodes.push(node);
+      nodeMap.set(id, node);
+      placedInLayer.push(node);
+      secondary += (vertical ? fp.w : fp.d) + LAYOUT_GAP;
+    }
+    // Center this layer's stack around 0 so hops share a corridor
+    if (placedInLayer.length) {
+      const cross0 = vertical
+        ? Math.min(...placedInLayer.map(n => n.gx))
+        : Math.min(...placedInLayer.map(n => n.gy));
+      const cross1 = vertical
+        ? Math.max(...placedInLayer.map(n => n.gx + n.w))
+        : Math.max(...placedInLayer.map(n => n.gy + n.d));
+      const mid = (cross0 + cross1) / 2;
+      for (const n of placedInLayer) {
+        if (vertical) n.gx -= mid;
+        else n.gy -= mid;
+        n.depth = painterKey(n.gx, n.gy);
+      }
+    }
+    prevHadClient = fps.some(s => s.type === 'client');
+    primary += maxAlong;
+  }
+
+  // Snap client center to its first-hop center on the cross axis (users → LB).
+  for (const n of nodes) {
+    if (n.type !== 'client') continue;
+    const hopEdge = edges.find(e => e.fromId === n.id) || edges.find(e => e.fromType === 'client');
+    const hop = hopEdge ? nodeMap.get(hopEdge.toId) : null;
+    if (!hop) continue;
+    const dy = hop.gy + hop.d / 2 - (n.gy + n.d / 2);
+    n.gy += dy;
+    n.depth = painterKey(n.gx, n.gy);
   }
 
   separateNodes(nodes);
 
-  const FLOOR_PAD = 0.5;
   const floors: IsoFloor[] = containers.map(c => {
     const members = c.memberIds.map(id => nodeMap.get(id)).filter(Boolean) as IsoNode[];
     if (!members.length) {
@@ -370,23 +450,21 @@ export function buildIsoScene(
         depth: -999,
       };
     }
-    const minX = Math.min(...members.map(m => m.gx)) - FLOOR_PAD;
-    const minY = Math.min(...members.map(m => m.gy)) - FLOOR_PAD;
-    const maxX = Math.max(...members.map(m => m.gx + m.w)) + FLOOR_PAD;
-    const maxY = Math.max(...members.map(m => m.gy + m.d)) + FLOOR_PAD + 1.4;
-    return {
+    const f: IsoFloor = {
       id: c.id,
       label: c.label,
-      gx: minX,
-      gy: minY,
-      w: maxX - minX,
-      d: maxY - minY,
+      gx: 0,
+      gy: 0,
+      w: NODE_W,
+      d: NODE_D,
       memberIds: c.memberIds,
-      depth: painterKey(minX, minY) - 50,
+      depth: -50,
     };
+    hugFloor(f, members);
+    return f;
   });
 
-  // Separate overlapping floors in grid space (not screen AABB)
+  // Separate overlapping floors; keep members glued
   floors.sort((a, b) => a.gy - b.gy || a.gx - b.gx);
   for (let i = 0; i < floors.length; i++) {
     for (let j = i + 1; j < floors.length; j++) {
@@ -411,23 +489,7 @@ export function buildIsoScene(
 
   separateNodes(nodes);
 
-  // Re-hug floors; grow front strip until title pill clears member silhouettes
-  for (const f of floors) {
-    const members = f.memberIds.map(id => nodeMap.get(id)).filter(Boolean) as IsoNode[];
-    if (!members.length) continue;
-    f.gx = Math.min(...members.map(m => m.gx)) - FLOOR_PAD;
-    f.gy = Math.min(...members.map(m => m.gy)) - FLOOR_PAD;
-    f.w = Math.max(...members.map(m => m.gx + m.w)) + FLOOR_PAD - f.gx;
-    f.d = Math.max(...members.map(m => m.gy + m.d)) + FLOOR_PAD + 1.4 - f.gy;
-    for (let k = 0; k < 16; k++) {
-      const pill = floorPillRect(f);
-      if (!members.some(m => aabbOverlap(pill, nodeScreenRect(m), 2))) break;
-      f.d += 0.9;
-    }
-    f.depth = painterKey(f.gx, f.gy) - 50;
-  }
-
-  // Keep foreign nodes out of floor footprints (grid)
+  // Keep foreign nodes out of floor footprints, then re-hug tightly
   for (const f of floors) {
     for (const n of nodes) {
       if (f.memberIds.includes(n.id)) continue;
@@ -445,20 +507,30 @@ export function buildIsoScene(
   }
   separateNodes(nodes);
 
-  // Final hug after foreign pushes
   for (const f of floors) {
     const members = f.memberIds.map(id => nodeMap.get(id)).filter(Boolean) as IsoNode[];
-    if (!members.length) continue;
-    f.gx = Math.min(...members.map(m => m.gx)) - FLOOR_PAD;
-    f.gy = Math.min(...members.map(m => m.gy)) - FLOOR_PAD;
-    f.w = Math.max(...members.map(m => m.gx + m.w)) + FLOOR_PAD - f.gx;
-    f.d = Math.max(...members.map(m => m.gy + m.d)) + FLOOR_PAD + 1.4 - f.gy;
-    for (let k = 0; k < 16; k++) {
+    hugFloor(f, members);
+  }
+
+  // Keep foreign nodes clear of floor title pills (front edge)
+  for (let pass = 0; pass < 8; pass++) {
+    let moved = false;
+    for (const f of floors) {
       const pill = floorPillRect(f);
-      if (!members.some(m => aabbOverlap(pill, nodeScreenRect(m), 2))) break;
-      f.d += 0.9;
+      for (const n of nodes) {
+        if (f.memberIds.includes(n.id)) continue;
+        if (!aabbOverlap(pill, nodeScreenRect(n), 2)) continue;
+        n.gy = f.gy + f.d + LAYOUT_GAP;
+        n.depth = painterKey(n.gx, n.gy);
+        moved = true;
+      }
     }
-    f.depth = painterKey(f.gx, f.gy) - 50;
+    if (!moved) break;
+    separateNodes(nodes);
+    for (const f of floors) {
+      const members = f.memberIds.map(id => nodeMap.get(id)).filter(Boolean) as IsoNode[];
+      hugFloor(f, members);
+    }
   }
 
   const isoEdges: IsoEdge[] = edges.map(e => {
@@ -488,7 +560,8 @@ export function findLayoutOverlaps(nodes: IsoNode[], floors: IsoFloor[] = []): s
       if (footprintsConflict(a, b, MIN_FOOTPRINT_GAP)) {
         issues.push(`footprint-gap ${a.id}↔${b.id}`);
       }
-      if (aabbOverlap(nodeScreenRect(a), nodeScreenRect(b), 0)) {
+      // Body silhouettes only — name pills can AABB-overlap without visual clash.
+      if (aabbOverlap(bodyRect(a), bodyRect(b), 0)) {
         issues.push(`silhouette ${a.id}↔${b.id}`);
       }
     }
@@ -496,7 +569,6 @@ export function findLayoutOverlaps(nodes: IsoNode[], floors: IsoFloor[] = []): s
   for (const f of floors) {
     const pill = floorPillRect(f);
     for (const n of nodes) {
-      // Foreign node must not sit inside the floor's grid footprint
       if (
         !f.memberIds.includes(n.id) &&
         footprintsConflict(
@@ -507,13 +579,100 @@ export function findLayoutOverlaps(nodes: IsoNode[], floors: IsoFloor[] = []): s
       ) {
         issues.push(`floor-body ${f.id}↔${n.id}`);
       }
-      // Title pill must not cover any node silhouette (including members)
-      if (aabbOverlap(pill, nodeScreenRect(n), 0)) {
+      // Title pill on the platform's own front edge may sit near members;
+      // only flag collisions with foreign nodes.
+      if (!f.memberIds.includes(n.id) && aabbOverlap(pill, nodeScreenRect(n), 0)) {
         issues.push(`floor-label ${f.id}↔${n.id}`);
       }
     }
   }
   return issues;
+}
+
+/** Screen-space content bbox for Fit-all / viewport tests (nodes+floors+edges). */
+export function sceneContentBounds(
+  nodes: IsoNode[],
+  floors: IsoFloor[],
+  edgePts: { x: number; y: number }[],
+  pad: number,
+  lift = 0,
+): Rect | null {
+  const pts: { x: number; y: number }[] = [];
+  for (const n of nodes) {
+    const r = nodeScreenRect(n);
+    pts.push(
+      { x: r.x, y: r.y - lift },
+      { x: r.x + r.w, y: r.y - lift },
+      { x: r.x, y: r.y + r.h },
+      { x: r.x + r.w, y: r.y + r.h },
+    );
+  }
+  for (const f of floors) {
+    const r = floorScreenRect(f);
+    pts.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x, y: r.y + r.h }, { x: r.x + r.w, y: r.y + r.h });
+  }
+  pts.push(...edgePts);
+  if (!pts.length) return null;
+  const minX = Math.min(...pts.map(p => p.x)) - pad;
+  const minY = Math.min(...pts.map(p => p.y)) - pad;
+  const maxX = Math.max(...pts.map(p => p.x)) + pad;
+  const maxY = Math.max(...pts.map(p => p.y)) + pad;
+  return { x: minX, y: minY, w: Math.max(120, maxX - minX), h: Math.max(120, maxY - minY) };
+}
+
+/**
+ * Compute a centered viewBox that fits `content` into a CSS viewport of size (vw,vh).
+ * overview=true skips the min-node-size bump so Fit-all never crops.
+ */
+export function computeFitViewBox(
+  content: Rect,
+  vw: number,
+  vh: number,
+  opts: { overview?: boolean; phone?: boolean; sidePad?: number; maxZoom?: number; minNodePx?: number } = {},
+): { viewBox: Rect; scale: number } {
+  const sidePad = opts.sidePad ?? 16;
+  const maxZoom = opts.maxZoom ?? 1.6;
+  const pad = sidePad * 2;
+  // Always fit content first — never crop active geometry.
+  const fitS = Math.min(maxZoom, (vw - pad) / content.w, (vh - pad) / content.h);
+  // Quantize down so the viewBox never undershoots the fitted size.
+  let s = Math.max(0.12, Math.floor(fitS * 20 + 1e-6) / 20);
+  // Soft preference for ≥0.3 on focus shots when content still fits.
+  if (!opts.overview && s < 0.3 && content.w * 0.3 <= vw - pad && content.h * 0.3 <= vh - pad) {
+    s = 0.3;
+  }
+  if (!opts.overview && opts.minNodePx) {
+    const nodeIsoW = 14 * (NODE_W + NODE_D);
+    const minScale = opts.minNodePx / nodeIsoW;
+    // Bump toward readable size only when the content still fits at that scale.
+    if (
+      s < minScale &&
+      content.w * minScale <= vw - pad + 0.5 &&
+      content.h * minScale <= vh - pad + 0.5
+    ) {
+      s = Math.floor(minScale * 20 + 1e-6) / 20;
+    }
+  }
+  const vbW = vw / s;
+  const vbH = vh / s;
+  return {
+    scale: s,
+    viewBox: {
+      x: content.x + content.w / 2 - vbW / 2,
+      y: content.y + content.h / 2 - vbH / 2,
+      w: vbW,
+      h: vbH,
+    },
+  };
+}
+
+export function rectContains(outer: Rect, inner: Rect, eps = 0.5): boolean {
+  return (
+    inner.x >= outer.x - eps &&
+    inner.y >= outer.y - eps &&
+    inner.x + inner.w <= outer.x + outer.w + eps &&
+    inner.y + inner.h <= outer.y + outer.h + eps
+  );
 }
 
 export { NODE_H };

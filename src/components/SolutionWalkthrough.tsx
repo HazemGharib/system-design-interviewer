@@ -166,6 +166,27 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
   const activeEdgeKeys = useMemo(() => new Set(step?.edgeKeys || []), [step]);
   const activeNodes = useMemo(() => new Set(step?.nodes || []), [step]);
 
+  /** Cumulative reveal through the current step (scene building). */
+  const revealedNodes = useMemo(() => {
+    const set = new Set<string>();
+    for (let i = 0; i <= stepIndex && i < steps.length; i++) {
+      const s = normalizeFlowStep(steps[i]);
+      for (const n of s.nodes) set.add(n);
+    }
+    if (!steps.length && graph) {
+      for (const b of graph.blocks) set.add(b.type);
+    }
+    return set;
+  }, [steps, stepIndex, graph]);
+
+  const revealedEdgeKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (let i = 0; i <= stepIndex && i < steps.length; i++) {
+      for (const k of steps[i].edgeKeys || []) set.add(k);
+    }
+    return set;
+  }, [steps, stepIndex]);
+
   const blockById = useMemo(() => {
     const m = new Map<string, { id: string; type: string; x: number; y: number; w: number; h: number }>();
     if (!graph) return m;
@@ -379,6 +400,8 @@ export function SolutionWalkthrough({ scenarioId, lang }: Props) {
             edges={graph.edges}
             activeEdgeKeys={activeEdgeKeys}
             activeNodes={activeNodes}
+            revealedNodes={revealedNodes}
+            revealedEdgeKeys={revealedEdgeKeys}
             packet={step?.packet || null}
             reducedMotion={reducedMotion}
             playing={playing}

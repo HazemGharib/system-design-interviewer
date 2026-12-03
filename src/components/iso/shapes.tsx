@@ -538,14 +538,18 @@ export function renderIsoNode(opts: {
   lang: Lang;
   /** Overload / queued glow 0..1 (reference heat). */
   heat?: number;
+  /** Extra enter/exit lift in screen px (reference enter back-ease). */
+  enterLift?: number;
+  /** Override opacity (step reveal / dim). */
+  opacity?: number;
 }): ReactNode {
   const { id, type, gx, gy, active, dimmed, lang } = opts;
-  const lift = active ? ACTIVE_LIFT : 0;
+  const lift = (active ? ACTIVE_LIFT : 0) + (opts.enterLift ?? 0);
   const heat = opts.heat ?? (active ? 0.35 : 0);
   const color = clayKey(type);
   const kind = KIND[type];
   const name = paletteLabel(type, lang);
-  const opacity = dimmed ? 0.7 : 1;
+  const opacity = opts.opacity ?? (dimmed ? 0.32 : 1);
   const rtl = lang === 'ar';
 
   let body: ReactNode;

@@ -14,7 +14,15 @@ import {
   type WalkthroughContainer,
   type WalkthroughEdge,
 } from '../../interactive/solutionFlows';
-import { buildIsoScene, floorScreenRect, nodeScreenRect, type IsoNode } from './isoLayout';
+import {
+  buildIsoScene,
+  computeFitViewBox,
+  floorScreenRect,
+  nodeScreenRect,
+  sceneContentBounds,
+  type IsoNode,
+  type Rect,
+} from './isoLayout';
 import { buildScreenEdgePath, pathLengthApprox, roundedPolylinePath } from './isoEdges';
 import { placeLabels, pillProps, type IsoLabel } from './labels';
 import {
@@ -28,8 +36,6 @@ import {
   MIN_NODE_SCREEN_W,
   MIN_NODE_SCREEN_W_PHONE,
   NODE_H,
-  NODE_W,
-  NODE_D,
   OUTLINE,
   PILL_FONT,
   PILL_STROKE_W,
@@ -57,6 +63,9 @@ export type IsoSceneProps = {
   edges: WalkthroughEdge[];
   activeEdgeKeys: Set<string>;
   activeNodes: Set<string>;
+  /** Cumulative types/edges revealed through the current step. */
+  revealedNodes?: Set<string>;
+  revealedEdgeKeys?: Set<string>;
   packet?: { from: string; to: string } | null;
   reducedMotion: boolean;
   playing: boolean;
@@ -79,15 +88,6 @@ function lerpVb(a: ViewBox, b: ViewBox, t: number): ViewBox {
   };
 }
 
-function boundsOfPoints(pts: { x: number; y: number }[], pad = FIT_SIDE_PAD * 2): ViewBox | null {
-  if (!pts.length) return null;
-  const minX = Math.min(...pts.map(p => p.x)) - pad;
-  const minY = Math.min(...pts.map(p => p.y)) - pad;
-  const maxX = Math.max(...pts.map(p => p.x)) + pad;
-  const maxY = Math.max(...pts.map(p => p.y)) + pad;
-  return { x: minX, y: minY, w: Math.max(120, maxX - minX), h: Math.max(120, maxY - minY) };
-}
-
 function nodeScreenPts(n: IsoNode, lift = 0) {
   const r = nodeScreenRect(n);
   return [
@@ -98,6 +98,9 @@ function nodeScreenPts(n: IsoNode, lift = 0) {
     { x: r.x + r.w / 2, y: r.y - lift },
   ];
 }
+
+const ENTER_LIFT_DEFAULT = 120;
+const ENTER_LIFT_CLIENT = 26;
 
 type PacketKind = 'request' | 'response' | 'message' | 'write' | 'fail';
 
@@ -117,6 +120,8 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     edges,
     activeEdgeKeys,
     activeNodes,
+    revealedNodes: revealedNodesProp,
+    revealedEdgeKeys: revealedEdgeKeysProp,
     packet,
     reducedMotion,
     playing,
@@ -128,6 +133,8 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   } = props;
   const rtl = lang === 'ar';
   const phone = focusFollow;
+  const revealedNodes = revealedNodesProp ?? activeNodes;
+  const revealedEdgeKeys = revealedEdgeKeysProp ?? activeEdgeKeys;
 
   const scene = useMemo(
     () => buildIsoScene(blocks, containers, edges, { vertical: phone }),
@@ -164,7 +171,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   const [vb, setVb] = useState<ViewBox>({ x: -40, y: -40, w: 800, h: 480 });
   const vbTarget = useRef<ViewBox>(vb);
   const vbFrom = useRef<ViewBox>(vb);
-  const vbTween = useRef<{ t0: number; dur: number } | null>(null);
+  const vbTween = useRef<{ t0: number; dur: number; delay: number } | null>(null);
   const [wrapH, setWrapH] = useState(phone ? 340 : 520);
 
   const userCam = useRef<{ panX: number; panY: number; zoom: number }>({ panX: 0, panY: 0, zoom: 1 });
@@ -173,33 +180,26 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const lastTap = useRef(0);
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
-  /** After Fit All, don't refocus every step until user changes step on phone. */
-  const forceFitAll = useRef(false);
+  /** Fit-all overview locks camera to whole graph until the next step. */
+  const forceFitAll = useRef(true);
+  const prevRevealed = useRef<Set<string>>(new Set());
+  const [enterAt, setEnterAt] = useState<Map<string, number>>(() => new Map());
+  const [nowMs, setNowMs] = useState(0);
 
   const allBounds = useMemo(() => {
-    const pts: { x: number; y: number }[] = [];
-    for (const n of scene.nodes) pts.push(...nodeScreenPts(n, ACTIVE_LIFT));
-    for (const f of scene.floors) {
-      const r = floorScreenRect(f);
-      pts.push(
-        { x: r.x, y: r.y },
-        { x: r.x + r.w, y: r.y },
-        { x: r.x, y: r.y + r.h },
-        { x: r.x + r.w, y: r.y + r.h },
-      );
-    }
-    for (const e of edgeScreen.values()) pts.push(...e.pts);
-    return boundsOfPoints(pts, FIT_SIDE_PAD);
+    const edgePts: { x: number; y: number }[] = [];
+    for (const e of edgeScreen.values()) edgePts.push(...e.pts);
+    return sceneContentBounds(scene.nodes, scene.floors, edgePts, FIT_SIDE_PAD, ACTIVE_LIFT);
   }, [scene, edgeScreen]);
 
   const focusBounds = useMemo(() => {
     const active = scene.nodes.filter(n => activeNodes.has(n.type));
-    const list = active.length ? active : scene.nodes;
+    const list = active.length ? active : scene.nodes.filter(n => revealedNodes.has(n.type));
+    const useList = list.length ? list : scene.nodes;
     const pts: { x: number; y: number }[] = [];
-    for (const n of list) pts.push(...nodeScreenPts(n, ACTIVE_LIFT));
-    // Include floors that contain active nodes so labels stay visible
+    for (const n of useList) pts.push(...nodeScreenPts(n, ACTIVE_LIFT));
     for (const f of scene.floors) {
-      if (f.memberIds.some(id => list.some(n => n.id === id))) {
+      if (f.memberIds.some(id => useList.some(n => n.id === id))) {
         const r = floorScreenRect(f);
         pts.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h });
       }
@@ -209,11 +209,22 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       const sc = edgeScreen.get(e.id);
       if (sc) pts.push(...sc.pts);
     }
-    return boundsOfPoints(pts, FIT_SIDE_PAD) || allBounds;
-  }, [scene, activeNodes, activeEdgeKeys, edgeScreen, allBounds]);
+    const edgePts = pts;
+    if (!edgePts.length) return allBounds;
+    const minX = Math.min(...edgePts.map(p => p.x)) - FIT_SIDE_PAD;
+    const minY = Math.min(...edgePts.map(p => p.y)) - FIT_SIDE_PAD;
+    const maxX = Math.max(...edgePts.map(p => p.x)) + FIT_SIDE_PAD;
+    const maxY = Math.max(...edgePts.map(p => p.y)) + FIT_SIDE_PAD;
+    return {
+      x: minX,
+      y: minY,
+      w: Math.max(120, maxX - minX),
+      h: Math.max(120, maxY - minY),
+    } satisfies Rect;
+  }, [scene, activeNodes, activeEdgeKeys, revealedNodes, edgeScreen, allBounds]);
 
   const applyCamera = useCallback(
-    (target: ViewBox | null, animate: boolean) => {
+    (target: ViewBox | null, animate: boolean, overview = false, camDelay = 0) => {
       if (!target || !wrapRef.current) return;
       const rect = wrapRef.current.getBoundingClientRect();
       const vw = Math.max(220, rect.width);
@@ -221,36 +232,45 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         ? Math.min(520, window.innerHeight * 0.58)
         : Math.min(960, Math.max(520, window.innerHeight * 0.72));
       const minH = phone ? 320 : 460;
-      const pad = FIT_SIDE_PAD * 2;
-
-      let s = Math.min(MAX_ZOOM, (vw - pad) / target.w, (maxH - pad) / target.h);
-      s = Math.max(0.25, Math.floor(s * 20 + 1e-6) / 20);
-
-      // Enforce readable block size: desktop ≥90px, phone focus ≥70px
-      const nodeIsoW = 14 * (NODE_W + NODE_D);
+      const isOverview = overview || forceFitAll.current;
       const minPx = phone ? MIN_NODE_SCREEN_W_PHONE : MIN_NODE_SCREEN_W;
-      const minScale = minPx / nodeIsoW;
-      if (s < minScale) {
-        // Phone Fit-all may stay small; focus-follow must grow. When forceFitAll, allow overview.
-        if (!phone || !forceFitAll.current) {
-          s = minScale;
-          maxH = Math.max(maxH, Math.ceil(target.h * s + pad) + 24);
+
+      // Prefer a wrap height that lets focus targets hit readable size without cropping.
+      if (!isOverview) {
+        const nodeIsoW = 14 * 8;
+        const want = minPx / nodeIsoW;
+        const heightForReadable = Math.ceil(target.h * want + FIT_SIDE_PAD * 2) + 24;
+        if (target.w * want <= vw - FIT_SIDE_PAD * 2) {
+          maxH = Math.max(maxH, Math.min(960, heightForReadable));
         }
       }
 
-      const usedH = Math.ceil(Math.max(minH, Math.min(maxH, target.h * s + pad)));
+      const usedH = Math.ceil(
+        Math.max(
+          minH,
+          Math.min(
+            maxH,
+            target.h *
+              Math.min(MAX_ZOOM, (vw - FIT_SIDE_PAD * 2) / target.w, (maxH - FIT_SIDE_PAD * 2) / target.h) +
+              FIT_SIDE_PAD * 2,
+          ),
+        ),
+      );
       setWrapH(usedH);
 
-      const vbW = vw / s;
-      const vbH = usedH / s;
-      const cx = target.x + target.w / 2 + userCam.current.panX;
-      const cy = target.y + target.h / 2 + userCam.current.panY;
+      const refit = computeFitViewBox(target, vw, usedH, {
+        overview: isOverview,
+        phone,
+        sidePad: FIT_SIDE_PAD,
+        maxZoom: MAX_ZOOM,
+        minNodePx: isOverview ? undefined : minPx,
+      });
       const zoom = userCam.current.zoom;
       const next: ViewBox = {
-        x: cx - vbW / 2 / zoom,
-        y: cy - vbH / 2 / zoom,
-        w: vbW / zoom,
-        h: vbH / zoom,
+        x: refit.viewBox.x + userCam.current.panX - (refit.viewBox.w / zoom - refit.viewBox.w) / 2,
+        y: refit.viewBox.y + userCam.current.panY - (refit.viewBox.h / zoom - refit.viewBox.h) / 2,
+        w: refit.viewBox.w / zoom,
+        h: refit.viewBox.h / zoom,
       };
       vbTarget.current = next;
       if (!animate || reducedMotion) {
@@ -259,7 +279,11 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         setVb(next);
       } else {
         vbFrom.current = vb;
-        vbTween.current = { t0: performance.now(), dur: TWEEN.move };
+        vbTween.current = {
+          t0: performance.now(),
+          dur: TWEEN.move,
+          delay: camDelay,
+        };
       }
     },
     [phone, reducedMotion, vb],
@@ -268,33 +292,82 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   const fitAll = useCallback(() => {
     userCam.current = { panX: 0, panY: 0, zoom: 1 };
     forceFitAll.current = true;
-    applyCamera(allBounds, true);
+    applyCamera(allBounds, true, true, 0);
   }, [allBounds, applyCamera]);
 
-  // Desktop: Fit All. Phone: focus-follow on step nodes (≥70px) unless Fit All pressed.
+  const didInitStep = useRef(false);
+  const prevStepKey = useRef('');
+  const stepKey = useMemo(() => {
+    return `${[...activeNodes].sort().join(',')}|${[...activeEdgeKeys].sort().join(',')}`;
+  }, [activeNodes, activeEdgeKeys]);
+
+  // Step change → leave overview and frame active nodes.
   useEffect(() => {
-    if (forceFitAll.current) {
-      applyCamera(allBounds, true);
+    if (!didInitStep.current) {
+      didInitStep.current = true;
+      prevStepKey.current = stepKey;
+      forceFitAll.current = true;
+      applyCamera(allBounds, false, true, 0);
       return;
     }
-    const target = phone ? focusBounds : allBounds;
-    applyCamera(target, true);
+    if (prevStepKey.current !== stepKey) {
+      prevStepKey.current = stepKey;
+      forceFitAll.current = false;
+      applyCamera(focusBounds, true, false, 0);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phone, fitToken, activeNodes, activeEdgeKeys, allBounds, focusBounds]);
+  }, [stepKey, allBounds, focusBounds]);
 
-  // Initial + resize
+  // Fit-all token / layout changes while overview is locked.
   useEffect(() => {
-    // Phones start in focus-follow; desktop starts Fit All
-    forceFitAll.current = !phone;
-    applyCamera(phone ? focusBounds : allBounds, false);
+    if (!forceFitAll.current) return;
+    applyCamera(allBounds, true, true, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitToken, allBounds]);
+
+  // Initial + resize: start Fit all (centered overview).
+  useEffect(() => {
+    forceFitAll.current = true;
+    applyCamera(allBounds, false, true, 0);
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
-      applyCamera(forceFitAll.current || !phone ? allBounds : focusBounds, false);
+      applyCamera(
+        forceFitAll.current ? allBounds : focusBounds,
+        false,
+        forceFitAll.current,
+        0,
+      );
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [applyCamera, allBounds, focusBounds, phone]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene.nodes, scene.floors]);
+
+  // Enter tweens for newly revealed nodes
+  useEffect(() => {
+    const prev = prevRevealed.current;
+    const newly: string[] = [];
+    for (const t of revealedNodes) {
+      if (!prev.has(t)) newly.push(t);
+    }
+    prevRevealed.current = new Set(revealedNodes);
+    if (!newly.length) return;
+    const t0 = performance.now();
+    setEnterAt(m => {
+      const next = new Map(m);
+      newly.forEach((type, i) => next.set(type, t0 + i * TWEEN.stagger));
+      return next;
+    });
+    if (!reducedMotion) {
+      const end = t0 + newly.length * TWEEN.stagger + TWEEN.enter + 32;
+      const tick = () => {
+        setNowMs(performance.now());
+        if (performance.now() < end) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
+  }, [revealedNodes, reducedMotion]);
 
   // Edge labels only (node names live on the blocks)
   const labels: IsoLabel[] = useMemo(() => {
@@ -488,9 +561,11 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       last = ts;
 
       if (vbTween.current) {
-        const { t0, dur } = vbTween.current;
-        const u = clamp01((ts - t0) / dur);
-        setVb(lerpVb(vbFrom.current, vbTarget.current, ease.inOut(u)));
+        const { t0, dur, delay } = vbTween.current;
+        const u = clamp01((ts - t0 - (delay || 0)) / dur);
+        if (ts >= t0 + (delay || 0)) {
+          setVb(lerpVb(vbFrom.current, vbTarget.current, ease.inOut(u)));
+        }
         if (u >= 1) vbTween.current = null;
       }
 
@@ -647,11 +722,6 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     return () => window.removeEventListener('iso-fit-all', handler);
   }, [fitAll]);
 
-  // Reset forceFitAll when step changes on phone so focus-follow resumes
-  useEffect(() => {
-    if (phone) forceFitAll.current = false;
-  }, [activeNodes, activeEdgeKeys, phone]);
-
   const sortedPaint = useMemo(() => {
     type Item =
       | { kind: 'floor'; id: string; depth: number; floor: (typeof scene.floors)[0] }
@@ -741,6 +811,11 @@ export function IsoSolutionScene(props: IsoSceneProps) {
           .filter(item => item.kind === 'floor')
           .map(item => {
             const f = item.floor;
+            const membersRevealed = f.memberIds.some(id => {
+              const n = nodeById.get(id);
+              return n && revealedNodes.has(n.type);
+            });
+            if (!membersRevealed && revealedNodes.size > 0) return null;
             return renderFloorSlab({
               id: f.id,
               gx: f.gx,
@@ -754,6 +829,11 @@ export function IsoSolutionScene(props: IsoSceneProps) {
 
         <g className="iso-edges">
           {[...edgeScreen.entries()].map(([id, v]) => {
+            const revealed =
+              revealedEdgeKeys.size === 0 ||
+              revealedEdgeKeys.has(v.edge.key) ||
+              (packet && v.edge.fromType === packet.from && v.edge.toType === packet.to);
+            if (!revealed) return null;
             const active =
               activeEdgeKeys.has(v.edge.key) ||
               (packet && v.edge.fromType === packet.from && v.edge.toType === packet.to);
@@ -769,7 +849,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
                 fill="none"
                 stroke={active ? '#C47A2C' : OUTLINE}
                 strokeWidth={EDGE_STROKE_W}
-                opacity={active ? 1 : 0.92}
+                opacity={active ? 1 : 0.22}
                 strokeLinejoin="round"
                 strokeLinecap="round"
                 markerEnd={active ? 'url(#iso-arrow-active)' : 'url(#iso-arrow)'}
@@ -783,11 +863,21 @@ export function IsoSolutionScene(props: IsoSceneProps) {
           .filter(item => item.kind === 'node')
           .map(item => {
             const n = item.node;
-            const highlighted = activeNodes.size === 0 || activeNodes.has(n.type);
+            const revealed = revealedNodes.size === 0 || revealedNodes.has(n.type);
+            if (!revealed) return null;
+            const isActive = activeNodes.size > 0 && activeNodes.has(n.type);
             const dimmed = activeNodes.size > 0 && !activeNodes.has(n.type);
-            const isActive = highlighted && activeNodes.size > 0 && activeNodes.has(n.type);
-            // Mild heat on active; stronger on dlq / overloaded queues
-            const heat = n.type === 'dlq' ? 0.85 : isActive ? 0.4 : 0;
+            const heat = n.type === 'dlq' && isActive ? 0.85 : isActive ? 0.4 : 0;
+            const enteredAt = enterAt.get(n.type);
+            let enterLift = 0;
+            let enterOp = 1;
+            if (enteredAt != null && !reducedMotion) {
+              const u = clamp01((nowMs - enteredAt) / TWEEN.enter);
+              const e = ease.out(u);
+              const lift0 = n.type === 'client' ? ENTER_LIFT_CLIENT : ENTER_LIFT_DEFAULT;
+              enterLift = lerp(lift0, 0, ease.back(u));
+              enterOp = e;
+            }
             return renderIsoNode({
               id: n.id,
               type: n.type,
@@ -797,6 +887,8 @@ export function IsoSolutionScene(props: IsoSceneProps) {
               dimmed,
               lang,
               heat,
+              enterLift,
+              opacity: (dimmed ? 0.32 : 1) * enterOp,
             });
           })}
 

@@ -203,20 +203,23 @@ function blockShape(
         strokeWidth={1.4}
         strokeLinecap="round"
       />
-      {/* Glyph + name on top face (skewed flat art) — designed-to-scale style */}
-      <g transform={topFaceMatrix(gx + 0.55, gy + 0.55, z0 + h)}>
-        {opts.type && (
-          <g transform="translate(10, 2)">
-            <Glyph type={opts.type} size={24} />
-          </g>
-        )}
-        {lines.map((line, i) => (
+      {/* Glyph on top face (skewed); name upright on front face for legibility */}
+      {opts.type && (
+        <g transform={topFaceMatrix(gx + 1.05, gy + 0.9, z0 + h)}>
+          <Glyph type={opts.type} size={26} />
+        </g>
+      )}
+      {lines.length > 0 && (() => {
+        const fx = (c.b000.x + c.b100.x + c.t000.x + c.t100.x) / 4;
+        const fy = (c.b000.y + c.b100.y + c.t000.y + c.t100.y) / 4 + 2;
+        return lines.map((line, i) => (
           <text
             key={i}
-            x={22}
-            y={34 + i * 13}
+            x={fx}
+            y={fy - ((lines.length - 1) * 8) + i * 15}
             textAnchor="middle"
-            fontSize={12}
+            dominantBaseline="central"
+            fontSize={13}
             fontWeight={800}
             fontFamily='ui-monospace, "SF Mono", Menlo, "Noto Sans Arabic", monospace'
             fill={OUTLINE}
@@ -226,8 +229,8 @@ function blockShape(
           >
             {line}
           </text>
-        ))}
-      </g>
+        ));
+      })()}
     </g>
   );
 }

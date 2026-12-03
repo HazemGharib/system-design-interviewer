@@ -202,29 +202,35 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     const pts: { x: number; y: number }[] = [];
     for (const n of useList) pts.push(...nodeScreenPts(n, ACTIVE_LIFT));
     for (const f of scene.floors) {
-      if (f.memberIds.some(id => useList.some(n => n.id === id))) {
-        const r = floorScreenRect(f);
-        pts.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h });
-      }
+      const visible = f.memberIds
+        .map(id => nodeById.get(id))
+        .filter((n): n is IsoNode => !!n && useList.some(u => u.id === n.id));
+      if (!visible.length) continue;
+      // Hug visible members only — don't let the full authored floor pull the camera out.
+      const gx = Math.min(...visible.map(m => m.gx)) - FLOOR_PAD;
+      const gy = Math.min(...visible.map(m => m.gy)) - FLOOR_PAD;
+      const w = Math.max(...visible.map(m => m.gx + m.w)) + FLOOR_PAD - gx;
+      const d = Math.max(...visible.map(m => m.gy + m.d)) + FLOOR_PAD - gy;
+      const r = floorScreenRect({ ...f, gx, gy, w, d });
+      pts.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h });
     }
     for (const e of scene.isoEdges) {
       if (!activeEdgeKeys.has(e.key)) continue;
       const sc = edgeScreen.get(e.id);
       if (sc) pts.push(...sc.pts);
     }
-    const edgePts = pts;
-    if (!edgePts.length) return allBounds;
-    const minX = Math.min(...edgePts.map(p => p.x)) - FIT_SIDE_PAD;
-    const minY = Math.min(...edgePts.map(p => p.y)) - FIT_SIDE_PAD;
-    const maxX = Math.max(...edgePts.map(p => p.x)) + FIT_SIDE_PAD;
-    const maxY = Math.max(...edgePts.map(p => p.y)) + FIT_SIDE_PAD;
+    if (!pts.length) return allBounds;
+    const minX = Math.min(...pts.map(p => p.x)) - FIT_SIDE_PAD;
+    const minY = Math.min(...pts.map(p => p.y)) - FIT_SIDE_PAD;
+    const maxX = Math.max(...pts.map(p => p.x)) + FIT_SIDE_PAD;
+    const maxY = Math.max(...pts.map(p => p.y)) + FIT_SIDE_PAD;
     return {
       x: minX,
       y: minY,
       w: Math.max(120, maxX - minX),
       h: Math.max(120, maxY - minY),
     } satisfies Rect;
-  }, [scene, activeNodes, activeEdgeKeys, revealedNodes, edgeScreen, allBounds]);
+  }, [scene, activeNodes, activeEdgeKeys, revealedNodes, edgeScreen, allBounds, nodeById]);
 
   const applyCamera = useCallback(
     (target: ViewBox | null, animate: boolean, overview = false, camDelay = 0) => {

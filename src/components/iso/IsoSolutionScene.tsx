@@ -236,15 +236,13 @@ export function IsoSolutionScene(props: IsoSceneProps) {
           };
       const r = floorScreenRect(hugged);
       obstacles.push({ x: r.x - 12, y: r.y - 12, w: r.w + 24, h: r.h + 24 });
-      const title = localizedText(
-        typeof hugged.label === 'string' ? { en: hugged.label, ar: hugged.label } : hugged.label,
-        lang,
-      );
+      const title = resolveContainerLabel(hugged.label, lang);
       if (title) {
         const tw = measurePillWidth(title, overviewMode ? PILL_FONT * labelScale : PILL_FONT);
         const pill = floorPillRect(hugged, tw);
-        hard.push({ x: pill.x - 16, y: pill.y - 18, w: pill.w + 32, h: pill.h + 36 });
-        obstacles.push({ x: pill.x - 10, y: pill.y - 10, w: pill.w + 20, h: pill.h + 20 });
+        // Generous hard band so edge pills never kiss floor titles.
+        hard.push({ x: pill.x - 20, y: pill.y - 24, w: pill.w + 40, h: pill.h + 48 });
+        obstacles.push({ x: pill.x - 14, y: pill.y - 14, w: pill.w + 28, h: pill.h + 28 });
       }
     }
     const candidates: {

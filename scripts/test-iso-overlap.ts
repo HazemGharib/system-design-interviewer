@@ -116,7 +116,9 @@ for (const id of ids) {
         if (title) {
           const tw = measurePillWidth(title, PILL_FONT);
           const pill = floorPillRect(hugged, tw);
-          hard.push({ x: pill.x - 10, y: pill.y - 10, w: pill.w + 20, h: pill.h + 20 });
+          // Match IsoSolutionScene hard band around hugged floor titles.
+          hard.push({ x: pill.x - 20, y: pill.y - 24, w: pill.w + 40, h: pill.h + 48 });
+          obstacles.push({ x: pill.x - 14, y: pill.y - 14, w: pill.w + 28, h: pill.h + 28 });
         }
       }
 

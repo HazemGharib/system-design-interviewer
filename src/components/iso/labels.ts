@@ -95,7 +95,7 @@ export function placeLabels(
     const w = measurePillWidth(c.text);
     const boxAt = (lx: number, ly: number) => ({ x: lx, y: ly, w, h });
     const hitsHard = (box: { x: number; y: number; w: number; h: number }) => {
-      for (const o of hardObstacles) if (overlaps(box, o, 14)) return true;
+      for (const o of hardObstacles) if (overlaps(box, o, 18)) return true;
       for (const p of placed) if (overlaps(box, p, 6)) return true;
       return false;
     };
@@ -112,21 +112,19 @@ export function placeLabels(
         : [];
     if (!anchors.length) continue;
 
-    // Prefer below the stroke (screen +Y) — above lands on block top faces / names.
+    // Prefer side/above first — deep +Y often lands on container title pills.
     const offsets: [number, number][] = [];
-    for (const oy of [22, 30, 38, 48, 60, 74, 90, 110, 130, 150, -24, -34, -48, -64, -80]) {
+    for (const oy of [-28, -40, -56, -72, 18, 28, 40, 54, 70, 90, 110, 130, -90]) {
       offsets.push(
         [0, oy],
-        [18, oy],
-        [-18, oy],
-        [32, oy],
-        [-32, oy],
-        [48, oy],
-        [-48, oy],
-        [64, oy],
-        [-64, oy],
-        [80, oy],
-        [-80, oy],
+        [22, oy],
+        [-22, oy],
+        [40, oy],
+        [-40, oy],
+        [58, oy],
+        [-58, oy],
+        [78, oy],
+        [-78, oy],
       );
     }
 

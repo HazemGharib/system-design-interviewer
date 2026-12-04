@@ -1,7 +1,10 @@
 /**
- * Assert every scenario/step keeps active node bboxes inside the fitted viewBox
- * at 1280×(60vh) and 390-wide phone frames.
+ * Assert every scenario/step's settled step camera (same helper as the UI) keeps
+ * active nodes + active edge points inside the viewBox with padding.
  * Run: npx tsx scripts/test-iso-viewport.ts
+ *
+ * Optional: ISO_VIEWPORT_V34_STALE=1 reproduces the v34 ResizeObserver bug
+ * (first-step focus reused after later steps) and must FAIL on rate-limiter queue.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -11,22 +14,16 @@ import {
   layoutToWalkthroughGraph,
   normalizeFlowStep,
 } from '../src/interactive/solutionFlows';
+import { buildIsoScene, computeFitViewBox, rectContains } from '../src/components/iso/isoLayout';
 import {
-  buildIsoScene,
-  computeFitViewBox,
-  floorScreenRect,
-  nodeScreenRect,
-  rectContains,
-  sceneContentBounds,
-} from '../src/components/iso/isoLayout';
+  activeNodeScreenBox,
+  computeStepFocusBounds,
+  settleStepViewBox,
+  viewBoxContainsPoint,
+  viewBoxContainsRect,
+} from '../src/components/iso/isoCamera';
 import { buildScreenEdgePath } from '../src/components/iso/isoEdges';
-import {
-  ACTIVE_LIFT,
-  FIT_SIDE_PAD,
-  MIN_NODE_SCREEN_W,
-  MIN_NODE_SCREEN_W_PHONE,
-  NODE_H,
-} from '../src/components/iso/project';
+import { ACTIVE_LIFT, NODE_H } from '../src/components/iso/project';
 import type { ScenarioJson } from '../src/content/types';
 import type { ComponentType } from '../src/types';
 
@@ -38,9 +35,12 @@ const ids = readdirSync(scenariosDir)
 assert.equal(ids.length, 10, `expected 10 scenarios, got ${ids.length}`);
 
 const sizeOf = (_t: ComponentType) => ({ w: 152, h: 68 });
-const DESKTOP = { w: 1280, h: Math.round(720) }; // 1280 × ~60vh
-const PHONE = { w: 390, h: Math.round(390 * 0.7) };
+/** Match the real walkthrough canvas panel (~half of 1280 with side copy). */
+const DESKTOP = { name: '1280', vw: 628, frameH: 720, phone: false };
+const PHONE = { name: '390', vw: 390, frameH: Math.round(390 * 0.7), phone: true };
+const PAD = 8;
 
+const v34Stale = process.env.ISO_VIEWPORT_V34_STALE === '1';
 let failures = 0;
 const report: string[] = [];
 
@@ -52,23 +52,11 @@ for (const id of ids) {
   }
   const flows = flowsForScenario(raw);
 
-  for (const frame of [
-    { name: '1280', ...DESKTOP, phone: false },
-    { name: '390', ...PHONE, phone: true },
-  ] as const) {
-    // Match the app: always L→R pack; phone differs only in camera/focus.
+  for (const frame of [DESKTOP, PHONE] as const) {
     const graph = layoutToWalkthroughGraph(raw.drawing, 'horizontal', sizeOf);
     const scene = buildIsoScene(graph.blocks, graph.containers, graph.edges, {
       vertical: false,
     });
-
-    const allEdgePts: { x: number; y: number }[] = [];
-    for (const e of scene.isoEdges) {
-      const a = scene.nodes.find(n => n.id === e.fromId);
-      const b = scene.nodes.find(n => n.id === e.toId);
-      if (!a || !b || e.gridPath.length < 2) continue;
-      allEdgePts.push(...buildScreenEdgePath(a, b, e.gridPath, NODE_H * 0.5));
-    }
 
     const flow = flows[0];
     const steps = flow?.steps?.length
@@ -81,67 +69,87 @@ for (const id of ids) {
           },
         ];
 
+    // First-step focus — what v34's stale ResizeObserver kept re-applying.
+    let staleFocus: ReturnType<typeof computeStepFocusBounds> = null;
+
     for (let si = 0; si < steps.length; si++) {
       const step = normalizeFlowStep(steps[si] as never);
       const activeTypes = new Set(step.nodes);
       const activeNodes = scene.nodes.filter(n => activeTypes.has(n.type));
       const list = activeNodes.length ? activeNodes : scene.nodes;
 
-      const activeFloors = scene.floors.filter(f =>
-        f.memberIds.some(mid => list.some(n => n.id === mid)),
-      );
       const activeEdgePts: { x: number; y: number }[] = [];
       for (const e of scene.isoEdges) {
         if (!step.edgeKeys.includes(e.key)) continue;
         const a = scene.nodes.find(n => n.id === e.fromId);
         const b = scene.nodes.find(n => n.id === e.toId);
         if (!a || !b || e.gridPath.length < 2) continue;
-        activeEdgePts.push(...buildScreenEdgePath(a, b, e.gridPath, NODE_H * 0.5));
+        const pts =
+          e.screenPath && e.screenPath.length >= 2
+            ? e.screenPath
+            : buildScreenEdgePath(a, b, e.gridPath, NODE_H * 0.5);
+        activeEdgePts.push(...pts);
       }
 
-      const content =
-        sceneContentBounds(list, activeFloors, activeEdgePts, FIT_SIDE_PAD, ACTIVE_LIFT) ||
-        sceneContentBounds(scene.nodes, scene.floors, allEdgePts, FIT_SIDE_PAD, ACTIVE_LIFT)!;
+      const focus = computeStepFocusBounds({
+        nodes: scene.nodes,
+        floors: scene.floors,
+        activeNodeTypes: activeTypes.size ? activeTypes : list.map(n => n.type),
+        activeEdgePts,
+      });
+      if (si === 0) staleFocus = focus;
 
-      const minPx = frame.phone ? MIN_NODE_SCREEN_W_PHONE : MIN_NODE_SCREEN_W;
-      const nodeIsoW = 14 * 8;
-      const want = minPx / nodeIsoW;
-      let vh = frame.h;
-      if (content.w * want <= frame.w - FIT_SIDE_PAD * 2) {
-        vh = Math.max(vh, Math.min(960, Math.ceil(content.h * want + FIT_SIDE_PAD * 2) + 24));
-      }
-      const vb = computeFitViewBox(content, frame.w, vh, {
-        overview: false,
+      // Correct settle = this step's focus. v34 stale probe = always first-step focus.
+      const content = (v34Stale ? staleFocus : focus) || focus;
+      assert.ok(content, `${id} step ${si}: missing focus bounds`);
+
+      const settled = settleStepViewBox(content!, frame.vw, frame.frameH, {
         phone: frame.phone,
-        sidePad: FIT_SIDE_PAD,
-        minNodePx: minPx,
-      }).viewBox;
+      });
+      const vb = settled.viewBox;
 
       const missing: string[] = [];
       for (const n of list) {
-        const r = nodeScreenRect(n);
-        const box = { x: r.x, y: r.y - ACTIVE_LIFT, w: r.w, h: r.h + ACTIVE_LIFT };
-        if (!rectContains(vb, box, 2)) missing.push(n.id);
+        const box = activeNodeScreenBox(n);
+        if (!viewBoxContainsRect(vb, box, PAD)) missing.push(`node:${n.type}`);
+      }
+      for (let i = 0; i < activeEdgePts.length; i++) {
+        if (!viewBoxContainsPoint(vb, activeEdgePts[i], PAD)) {
+          missing.push(`edge-pt:${step.edgeKeys.join('|')}:${i}`);
+          break;
+        }
       }
 
-      const allContent = sceneContentBounds(
-        scene.nodes,
-        scene.floors,
-        allEdgePts,
-        FIT_SIDE_PAD,
-        ACTIVE_LIFT,
-      )!;
-      const overview = computeFitViewBox(allContent, frame.w, frame.h, {
-        overview: true,
-        phone: frame.phone,
-        sidePad: FIT_SIDE_PAD,
+      // Overview fit-all still covers every node (unchanged contract).
+      const allEdgePts: { x: number; y: number }[] = [];
+      for (const e of scene.isoEdges) {
+        const a = scene.nodes.find(n => n.id === e.fromId);
+        const b = scene.nodes.find(n => n.id === e.toId);
+        if (!a || !b || e.gridPath.length < 2) continue;
+        allEdgePts.push(
+          ...(e.screenPath && e.screenPath.length >= 2
+            ? e.screenPath
+            : buildScreenEdgePath(a, b, e.gridPath, NODE_H * 0.5)),
+        );
+      }
+      const overviewContent = computeStepFocusBounds({
+        nodes: scene.nodes,
+        floors: scene.floors,
+        activeNodeTypes: scene.nodes.map(n => n.type),
+        activeEdgePts: allEdgePts,
+        pad: 16,
       });
       const missingAll: string[] = [];
-      for (const n of scene.nodes) {
-        const r = nodeScreenRect(n);
-        // Floors already in allContent; also ensure floor pills don't force crop
-        void floorScreenRect;
-        if (!rectContains(overview.viewBox, r, 2)) missingAll.push(n.id);
+      if (overviewContent) {
+        const overview = computeFitViewBox(overviewContent, frame.vw, frame.frameH, {
+          overview: true,
+          phone: frame.phone,
+          sidePad: 16,
+        });
+        for (const n of scene.nodes) {
+          const r = activeNodeScreenBox(n);
+          if (!rectContains(overview.viewBox, r, 2)) missingAll.push(n.id);
+        }
       }
 
       const line = `${id} [${frame.name}] step=${si} active=${list.length} → ${
@@ -160,18 +168,34 @@ for (const id of ids) {
   }
 }
 
-const out = join('/opt/cursor/artifacts', 'v30-iso-viewport.txt');
+const out = join(
+  '/opt/cursor/artifacts',
+  v34Stale ? 'v35-viewport-v34-fail.txt' : 'v35-iso-viewport.txt',
+);
 try {
   writeFileSync(
     out,
-    report.join('\n') + `\n---\niso-viewport: ${failures ? failures + ' failing' : 'all clear'}\n`,
+    report.join('\n') +
+      `\n---\niso-viewport: ${failures ? failures + ' failing' : 'all clear'}${
+        v34Stale ? ' (v34 stale-camera probe)' : ''
+      }\n`,
   );
 } catch {
   /* optional */
 }
 console.log('---');
 console.log(
-  `iso-viewport: ${failures ? `${failures} failing` : 'all clear'} (${ids.length} scenarios × steps × 2 frames)`,
+  `iso-viewport: ${failures ? `${failures} failing` : 'all clear'} (${ids.length} scenarios × steps × 2 frames)${
+    v34Stale ? ' [v34 stale probe]' : ''
+  }`,
 );
-assert.equal(failures, 0, `${failures} viewport containment check(s) failed`);
-console.log('test-iso-viewport: ok');
+if (v34Stale) {
+  const rateFail = report.some(
+    l => l.includes('rate-limiter') && l.includes('step=4') && l.includes('FAIL'),
+  );
+  assert.ok(rateFail, 'expected rate-limiter queue step (4) to FAIL under v34 stale camera');
+  console.log('CONFIRMED: viewport test FAILS on v34 stale settle for rate-limiter queue step');
+} else {
+  assert.equal(failures, 0, `${failures} viewport containment check(s) failed`);
+  console.log('test-iso-viewport: ok');
+}

@@ -27,6 +27,7 @@ import {
   type IsoNode,
   type Rect,
 } from './isoLayout';
+import { computeStepFocusBounds, settleStepViewBox } from './isoCamera';
 import { buildScreenEdgePath, pathLengthApprox, roundedPolylinePath } from './isoEdges';
 import { measurePillWidth, placeLabels, pillProps, type IsoLabel } from './labels';
 import {
@@ -36,10 +37,7 @@ import {
   GRID_STROKE,
   GRID_STROKE_OPACITY,
   GRID_STROKE_W,
-  MAX_NODE_SCREEN_W,
   MAX_ZOOM,
-  MIN_NODE_SCREEN_W,
-  MIN_NODE_SCREEN_W_PHONE,
   MIN_OVERVIEW_PILL_PX,
   NODE_H,
   OUTLINE,
@@ -93,17 +91,6 @@ function lerpVb(a: ViewBox, b: ViewBox, t: number): ViewBox {
     w: lerp(a.w, b.w, t),
     h: lerp(a.h, b.h, t),
   };
-}
-
-function nodeScreenPts(n: IsoNode, lift = 0) {
-  const r = nodeScreenRect(n);
-  return [
-    { x: r.x, y: r.y },
-    { x: r.x + r.w, y: r.y },
-    { x: r.x, y: r.y + r.h },
-    { x: r.x + r.w, y: r.y + r.h },
-    { x: r.x + r.w / 2, y: r.y - lift },
-  ];
 }
 
 const ENTER_LIFT_DEFAULT = 120;
@@ -272,126 +259,84 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   }, [scene, lang, activeEdgeKeys, packet, edgeScreen, overviewMode, revealedNodes, nodeById, labelScale]);
 
   const focusBounds = useMemo(() => {
-    // Frame active + already-revealed neighbors so dimmed crowd/blocks aren't sliced.
-    const revealed = scene.nodes.filter(n => revealedNodes.has(n.type));
-    const useList = revealed.length
-      ? revealed
-      : scene.nodes.filter(n => activeNodes.has(n.type)).length
-        ? scene.nodes.filter(n => activeNodes.has(n.type))
-        : scene.nodes;
-    const pts: { x: number; y: number }[] = [];
-    const pad = FIT_SIDE_PAD + 36;
-    for (const n of useList) pts.push(...nodeScreenPts(n, ACTIVE_LIFT + 6));
-    for (const f of scene.floors) {
-      const visible = f.memberIds
-        .map(id => nodeById.get(id))
-        .filter((n): n is IsoNode => !!n && useList.some(u => u.id === n.id));
-      if (!visible.length) continue;
-      // Hug visible members only — don't let the full authored floor pull the camera out.
-      const gx = Math.min(...visible.map(m => m.gx)) - FLOOR_PAD;
-      const gy = Math.min(...visible.map(m => m.gy)) - FLOOR_PAD;
-      const w = Math.max(...visible.map(m => m.gx + m.w)) + FLOOR_PAD - gx;
-      const d = Math.max(...visible.map(m => m.gy + m.d)) + FLOOR_PAD - gy;
-      const r = floorScreenRect({ ...f, gx, gy, w, d });
-      pts.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h });
-    }
+    // Frame THIS step's active nodes + active edges (not the whole reveal history).
+    const activeEdgePts: { x: number; y: number }[] = [];
     for (const e of scene.isoEdges) {
-      if (!activeEdgeKeys.has(e.key) && !revealedEdgeKeys.has(e.key)) continue;
+      if (!activeEdgeKeys.has(e.key)) continue;
       const sc = edgeScreen.get(e.id);
-      if (sc) pts.push(...sc.pts);
+      if (sc) activeEdgePts.push(...sc.pts);
     }
+    const labelPts: { x: number; y: number }[] = [];
     for (const lab of labels) {
-      pts.push(
+      labelPts.push(
         { x: lab.x - 8, y: lab.y - 8 },
         { x: lab.x + lab.w + 8, y: lab.y + lab.h + 8 },
       );
     }
-    if (!pts.length) return allBounds;
-    const minX = Math.min(...pts.map(p => p.x)) - pad;
-    const minY = Math.min(...pts.map(p => p.y)) - pad;
-    const maxX = Math.max(...pts.map(p => p.x)) + pad;
-    const maxY = Math.max(...pts.map(p => p.y)) + pad;
-    return {
-      x: minX,
-      y: minY,
-      w: Math.max(120, maxX - minX),
-      h: Math.max(120, maxY - minY),
-    } satisfies Rect;
-  }, [
-    scene,
-    activeNodes,
-    activeEdgeKeys,
-    revealedNodes,
-    revealedEdgeKeys,
-    edgeScreen,
-    allBounds,
-    nodeById,
-    labels,
-  ]);
+    const activeTypes = [...activeNodes];
+    const bounds = computeStepFocusBounds({
+      nodes: scene.nodes,
+      floors: scene.floors,
+      activeNodeTypes: activeTypes.length ? activeTypes : scene.nodes.map(n => n.type),
+      activeEdgePts,
+      extraPts: labelPts,
+    });
+    return bounds || allBounds;
+  }, [scene, activeNodes, activeEdgeKeys, edgeScreen, allBounds, labels]);
+
+  const focusBoundsRef = useRef(focusBounds);
+  const allBoundsRef = useRef(allBounds);
+  focusBoundsRef.current = focusBounds;
+  allBoundsRef.current = allBounds;
 
   const applyCamera = useCallback(
     (target: ViewBox | null, animate: boolean, overview = false, camDelay = 0) => {
       if (!target || !wrapRef.current) return;
       const rect = wrapRef.current.getBoundingClientRect();
       const vw = Math.max(220, rect.width);
-      let maxH = phone
+      const isOverview = overview || forceFitAll.current;
+      const frameH = phone
         ? Math.min(520, window.innerHeight * 0.58)
         : Math.min(1100, Math.max(520, window.innerHeight * 0.78));
-      const minH = phone ? 320 : 460;
-      const isOverview = overview || forceFitAll.current;
-      const minPx = phone ? MIN_NODE_SCREEN_W_PHONE : MIN_NODE_SCREEN_W;
-      const maxPx = phone ? undefined : MAX_NODE_SCREEN_W;
-      const sidePad = isOverview ? FIT_SIDE_PAD : FIT_SIDE_PAD + 10;
 
-      // Prefer a wrap height that lets focus targets hit readable size without cropping.
+      let usedH: number;
+      let fitted: Rect;
       if (!isOverview) {
-        const nodeIsoW = 14 * 8;
-        // Aim near the mid of [minPx, maxPx] without exceeding the max-node cap.
-        const wantPx = maxPx ? Math.min(maxPx, Math.max(minPx, 120)) : minPx;
-        const want = wantPx / nodeIsoW;
-        const heightForReadable = Math.ceil(target.h * want + sidePad * 2) + 24;
-        if (target.w * want <= vw - sidePad * 2) {
-          maxH = Math.max(maxH, Math.min(1100, heightForReadable));
-        }
+        const settled = settleStepViewBox(target, vw, frameH, { phone });
+        usedH = settled.usedH;
+        fitted = settled.viewBox;
       } else {
-        // Dense overview: grow canvas height so scale (and pills) stay readable when height-bound.
+        const sidePad = FIT_SIDE_PAD;
         const needScale = MIN_OVERVIEW_PILL_PX / PILL_FONT;
         const heightForPills = Math.ceil(target.h * needScale + sidePad * 2) + 32;
-        maxH = Math.max(maxH, Math.min(1100, heightForPills));
-      }
-
-      const usedH = Math.ceil(
-        Math.max(
-          minH,
-          Math.min(
-            maxH,
-            target.h *
-              Math.min(
-                MAX_ZOOM,
-                maxPx ? maxPx / (14 * 8) : MAX_ZOOM,
-                (vw - sidePad * 2) / target.w,
-                (maxH - sidePad * 2) / target.h,
-              ) +
-              sidePad * 2,
+        const maxH = Math.max(frameH, Math.min(1100, heightForPills));
+        const minH = phone ? 320 : 460;
+        usedH = Math.ceil(
+          Math.max(
+            minH,
+            Math.min(
+              maxH,
+              target.h *
+                Math.min(MAX_ZOOM, (vw - sidePad * 2) / target.w, (maxH - sidePad * 2) / target.h) +
+                sidePad * 2,
+            ),
           ),
-        ),
-      );
+        );
+        fitted = computeFitViewBox(target, vw, usedH, {
+          overview: true,
+          phone,
+          sidePad,
+          maxZoom: MAX_ZOOM,
+        }).viewBox;
+      }
       setWrapH(usedH);
 
-      const refit = computeFitViewBox(target, vw, usedH, {
-        overview: isOverview,
-        phone,
-        sidePad,
-        maxZoom: MAX_ZOOM,
-        minNodePx: isOverview ? undefined : minPx,
-        maxNodePx: isOverview ? undefined : maxPx,
-      });
       const zoom = userCam.current.zoom;
       const next: ViewBox = {
-        x: refit.viewBox.x + userCam.current.panX - (refit.viewBox.w / zoom - refit.viewBox.w) / 2,
-        y: refit.viewBox.y + userCam.current.panY - (refit.viewBox.h / zoom - refit.viewBox.h) / 2,
-        w: refit.viewBox.w / zoom,
-        h: refit.viewBox.h / zoom,
+        x: fitted.x + userCam.current.panX - (fitted.w / zoom - fitted.w) / 2,
+        y: fitted.y + userCam.current.panY - (fitted.h / zoom - fitted.h) / 2,
+        w: fitted.w / zoom,
+        h: fitted.h / zoom,
       };
       // Overview: if width-bound keeps pills tiny, enlarge SVG font to hit the floor.
       const screenScale = vw / next.w;
@@ -464,22 +409,23 @@ export function IsoSolutionScene(props: IsoSceneProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitToken, allBounds]);
 
-  // Initial + resize.
+  // Initial camera + resize. Refs keep step focus current — a stale closure here
+  // was the v34 bug (Queue cropped while Client/LB stayed framed).
   useEffect(() => {
     if (phone) {
       forceFitAll.current = false;
       setOverviewMode(false);
-      applyCamera(focusBounds, false, false, 0);
+      applyCamera(focusBoundsRef.current, false, false, 0);
     } else {
       forceFitAll.current = true;
       setOverviewMode(true);
-      applyCamera(allBounds, false, true, 0);
+      applyCamera(allBoundsRef.current, false, true, 0);
     }
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
       applyCamera(
-        forceFitAll.current ? allBounds : focusBounds,
+        forceFitAll.current ? allBoundsRef.current : focusBoundsRef.current,
         false,
         forceFitAll.current,
         0,

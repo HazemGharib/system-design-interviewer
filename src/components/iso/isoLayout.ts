@@ -1,5 +1,6 @@
 import type { ComponentType } from '../../types';
 import type { WalkthroughBlock, WalkthroughContainer, WalkthroughEdge } from '../../interactive/solutionFlows';
+import { buildSeparatedIsoEdges } from './edgeRouting';
 import {
   MIN_FOOTPRINT_GAP,
   NODE_D,
@@ -38,6 +39,8 @@ export type IsoFloor = {
 
 export type IsoEdge = WalkthroughEdge & {
   gridPath: { x: number; y: number }[];
+  /** Optional pre-separated screen polyline (ports fixed, mid-path bowed apart). */
+  screenPath?: { x: number; y: number }[];
 };
 
 export type IsoLayoutOpts = {
@@ -50,7 +53,7 @@ export type Rect = { x: number; y: number; w: number; h: number };
  * Edge→edge gap that clears 4×4×46 screen AABBs (gap 3 still overlaps diamonds;
  * gap ≥4 clears). Client→next hop needs ~6 — see pack gap below.
  */
-const LAYOUT_GAP = 4;
+export const LAYOUT_GAP = 4;
 /** Extra gap after a client column so crowd platform clears the first hop. */
 const AFTER_CLIENT_GAP = 6;
 /** Container hug padding in grid units (~2gu). */
@@ -242,130 +245,6 @@ export function topoLayersForBlocks(
     }
   }
   return layers;
-}
-
-function routeAroundFootprints(
-  from: IsoNode,
-  to: IsoNode,
-  obstacles: IsoNode[],
-  vertical: boolean,
-): { x: number; y: number }[] {
-  const ax = from.gx + from.w / 2;
-  const ay = from.gy + from.d / 2;
-  const bx = to.gx + to.w / 2;
-  const by = to.gy + to.d / 2;
-  const others = obstacles.filter(n => n.id !== from.id && n.id !== to.id);
-
-  const crosses = (path: { x: number; y: number }[]) => {
-    for (let i = 0; i < path.length - 1; i++) {
-      const p0 = path[i];
-      const p1 = path[i + 1];
-      for (const o of others) {
-        if (segmentHitsFootprint(p0.x, p0.y, p1.x, p1.y, o, 0.4)) return true;
-      }
-    }
-    return false;
-  };
-
-  const hv = [
-    { x: ax, y: ay },
-    { x: bx, y: ay },
-    { x: bx, y: by },
-  ];
-  const vh = [
-    { x: ax, y: ay },
-    { x: ax, y: by },
-    { x: bx, y: by },
-  ];
-  const direct =
-    Math.abs(ax - bx) < 0.05 || Math.abs(ay - by) < 0.05
-      ? [
-          { x: ax, y: ay },
-          { x: bx, y: by },
-        ]
-      : null;
-
-  const pad = LAYOUT_GAP;
-  const minY = Math.min(...others.map(o => o.gy), from.gy, to.gy) - pad;
-  const maxY = Math.max(...others.map(o => o.gy + o.d), from.gy + from.d, to.gy + to.d) + pad;
-  const minX = Math.min(...others.map(o => o.gx), from.gx, to.gx) - pad;
-  const maxX = Math.max(...others.map(o => o.gx + o.w), from.gx + from.w, to.gx + to.w) + pad;
-
-  const candidates: { x: number; y: number }[][] = [];
-  if (direct) candidates.push(direct);
-  if (vertical) candidates.push(vh, hv);
-  else candidates.push(hv, vh);
-  candidates.push(
-    [
-      { x: ax, y: ay },
-      { x: ax, y: minY },
-      { x: bx, y: minY },
-      { x: bx, y: by },
-    ],
-    [
-      { x: ax, y: ay },
-      { x: ax, y: maxY },
-      { x: bx, y: maxY },
-      { x: bx, y: by },
-    ],
-    [
-      { x: ax, y: ay },
-      { x: minX, y: ay },
-      { x: minX, y: by },
-      { x: bx, y: by },
-    ],
-    [
-      { x: ax, y: ay },
-      { x: maxX, y: ay },
-      { x: maxX, y: by },
-      { x: bx, y: by },
-    ],
-  );
-
-  let best = candidates[0];
-  let bestScore = Infinity;
-  for (const c of candidates) {
-    const hit = crosses(c) ? 1000 : 0;
-    let len = 0;
-    for (let i = 1; i < c.length; i++) {
-      len += Math.abs(c[i].x - c[i - 1].x) + Math.abs(c[i].y - c[i - 1].y);
-    }
-    const score = hit + len + (c.length - 2) * 0.5;
-    if (score < bestScore) {
-      bestScore = score;
-      best = c;
-    }
-  }
-  return best;
-}
-
-function segmentHitsFootprint(
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  o: IsoNode,
-  inflate: number,
-): boolean {
-  const left = o.gx - inflate;
-  const right = o.gx + o.w + inflate;
-  const top = o.gy - inflate;
-  const bottom = o.gy + o.d + inflate;
-  const midX = (x0 + x1) / 2;
-  const midY = (y0 + y1) / 2;
-  if (Math.abs(x0 - x1) < 1e-6) {
-    if (x0 < left || x0 > right) return false;
-    const lo = Math.min(y0, y1);
-    const hi = Math.max(y0, y1);
-    return hi > top && lo < bottom && midY > top && midY < bottom;
-  }
-  if (Math.abs(y0 - y1) < 1e-6) {
-    if (y0 < top || y0 > bottom) return false;
-    const lo = Math.min(x0, x1);
-    const hi = Math.max(x0, x1);
-    return hi > left && lo < right && midX > left && midX < right;
-  }
-  return false;
 }
 
 function layerSortKey(
@@ -843,12 +722,7 @@ export function buildIsoScene(
     }
   }
 
-  const isoEdges: IsoEdge[] = edges.map(e => {
-    const a = nodeMap.get(e.fromId);
-    const b = nodeMap.get(e.toId);
-    const gridPath = a && b ? routeAroundFootprints(a, b, nodes, vertical) : [];
-    return { ...e, gridPath };
-  });
+  const isoEdges: IsoEdge[] = buildSeparatedIsoEdges(nodes, edges, vertical);
 
   nodes.sort((a, b) => a.depth - b.depth);
   floors.sort((a, b) => a.depth - b.depth);

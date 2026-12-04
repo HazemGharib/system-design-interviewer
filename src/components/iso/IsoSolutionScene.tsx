@@ -164,7 +164,10 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       const a = nodeById.get(e.fromId);
       const b = nodeById.get(e.toId);
       if (!a || !b || e.gridPath.length < 2) continue;
-      const pts = buildScreenEdgePath(a, b, e.gridPath, NODE_H * 0.5);
+      const pts =
+        e.screenPath && e.screenPath.length >= 2
+          ? e.screenPath.map(p => ({ ...p }))
+          : buildScreenEdgePath(a, b, e.gridPath, NODE_H * 0.5);
       const d = roundedPolylinePath(pts);
       m.set(e.id, { d, pts, len: pathLengthApprox(pts), edge: e });
     }
@@ -214,7 +217,9 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       obstacles.push({ x: name.x - 10, y: name.y - 8, w: name.w + 20, h: name.h + 16 });
     }
     for (const f of scene.floors) {
-      obstacles.push(floorScreenRect(f));
+      const r = floorScreenRect(f);
+      // Extra pad so edge pills (e.g. 'distribute') never kiss floor titles ('Query path').
+      obstacles.push({ x: r.x - 12, y: r.y - 12, w: r.w + 24, h: r.h + 24 });
     }
     const candidates: {
       id: string;

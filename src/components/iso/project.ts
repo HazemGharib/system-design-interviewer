@@ -86,8 +86,8 @@ export const ROW_STRIDE = NODE_D + MIN_FOOTPRINT_GAP;
 
 /** Desktop Fit-All: never shrink a default block below ~90px iso width. */
 export const MIN_NODE_SCREEN_W = 90;
-/** Phone focus-follow: blocks ≥ ~70px on screen. */
-export const MIN_NODE_SCREEN_W_PHONE = 70;
+/** Phone focus-follow: blocks ≥ ~78px on screen (legible on 390). */
+export const MIN_NODE_SCREEN_W_PHONE = 78;
 /** Desktop step focus: blocks at most ~reference size (~130px wide at 1280). */
 export const MAX_NODE_SCREEN_W = 130;
 /** Overview pills must stay ≥ this many CSS pixels tall/readable. */

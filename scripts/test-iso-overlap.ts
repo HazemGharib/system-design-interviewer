@@ -1,7 +1,6 @@
 /**
  * Fail if any iso walkthrough scene has overlapping footprints/silhouettes/edges/pills.
- * Edge-edge: all edges, collinear/near-parallel mid-runs.
- * Edge pills: per-step active labels only (matches the app).
+ * Edge pills vs floor titles use step-mode hugged floors (matches render).
  * Run: npx tsx scripts/test-iso-overlap.ts
  */
 import assert from 'node:assert/strict';
@@ -15,13 +14,16 @@ import {
 import {
   buildIsoScene,
   findLayoutOverlaps,
+  floorHuggedToMembers,
   floorPillRect,
   floorScreenRect,
   namePlateRect,
   nodeScreenRect,
 } from '../src/components/iso/isoLayout';
-import { findEdgeOverlaps } from '../src/components/iso/edgeRouting';
-import { MIN_FOOTPRINT_GAP, PILL_H } from '../src/components/iso/project';
+import { findEdgeOverlaps, findFanoutAngleIssues } from '../src/components/iso/edgeRouting';
+import { placeLabels } from '../src/components/iso/labels';
+import { MIN_FOOTPRINT_GAP, PILL_FONT } from '../src/components/iso/project';
+import { measurePillWidth } from '../src/components/iso/labels';
 import type { ScenarioJson } from '../src/content/types';
 import type { ComponentType } from '../src/types';
 
@@ -55,63 +57,6 @@ function aabbHit(
   );
 }
 
-function placeEdgePills(
-  candidates: { id: string; text: string; path: { x: number; y: number }[] }[],
-  obstacles: { x: number; y: number; w: number; h: number }[],
-) {
-  const placed: { id: string; x: number; y: number; w: number; h: number }[] = [];
-  for (const c of candidates) {
-    if (!c.text || c.path.length < 2) continue;
-    const w = Math.ceil(c.text.length * 6.2 + 18);
-    const h = PILL_H;
-    const anchors = c.path.filter((_, i) => i > 0 && i < c.path.length - 1);
-    if (!anchors.length) anchors.push(c.path[Math.floor(c.path.length / 2)]);
-    const offsets: [number, number][] = [];
-    for (const oy of [18, 28, 40, 54, 70, 88, -20, -32, -48]) {
-      offsets.push([0, oy], [16, oy], [-16, oy], [36, oy], [-36, oy], [56, oy], [-56, oy]);
-    }
-    let best: { x: number; y: number } | null = null;
-    outer: for (const a of anchors) {
-      for (const [ox, oy] of offsets) {
-        const x = a.x - w / 2 + ox;
-        const y = a.y - h / 2 + oy;
-        const box = { x, y, w, h };
-        if (obstacles.some(o => aabbHit(box, o, 10))) continue;
-        if (placed.some(p => aabbHit(box, p, 4))) continue;
-        best = { x, y };
-        break outer;
-      }
-    }
-    if (!best) {
-      const mid = c.path[Math.floor(c.path.length / 2)];
-      for (let push = 10; push <= 140 && !best; push += 10) {
-        for (const [dx, dy] of [
-          [0, 1],
-          [0, -1],
-          [1, 0],
-          [-1, 0],
-          [1, 1],
-          [-1, 1],
-          [1, -1],
-          [-1, -1],
-        ] as const) {
-          const x = mid.x - w / 2 + dx * push;
-          const y = mid.y - h / 2 + dy * push;
-          const box = { x, y, w, h };
-          if (obstacles.some(o => aabbHit(box, o, 4))) continue;
-          if (placed.some(p => aabbHit(box, p, 4))) continue;
-          best = { x, y };
-          break;
-        }
-      }
-      // No clear slot — omit from overlap checks (app placeLabels keeps searching).
-      if (!best) continue;
-    }
-    placed.push({ id: c.id, x: best.x, y: best.y, w, h });
-  }
-  return placed;
-}
-
 for (const id of ids) {
   const raw = JSON.parse(readFileSync(join(scenariosDir, `${id}.json`), 'utf8')) as ScenarioJson;
   if (!raw.drawing?.referenceLayout?.length) {
@@ -125,18 +70,7 @@ for (const id of ids) {
     });
     const layoutIssues = findLayoutOverlaps(scene.nodes, scene.floors);
     const edgeIssues = findEdgeOverlaps(scene.nodes, scene.isoEdges);
-
-    const obstacles: { x: number; y: number; w: number; h: number }[] = [];
-    for (const n of scene.nodes) {
-      const r = nodeScreenRect(n);
-      obstacles.push({ x: r.x - 10, y: r.y - 10, w: r.w + 20, h: r.h + 20 });
-      const name = namePlateRect(n);
-      obstacles.push({ x: name.x - 10, y: name.y - 8, w: name.w + 20, h: name.h + 16 });
-    }
-    for (const f of scene.floors) {
-      const r = floorScreenRect(f);
-      obstacles.push({ x: r.x - 12, y: r.y - 12, w: r.w + 24, h: r.h + 24 });
-    }
+    const fanIssues = findFanoutAngleIssues(scene.nodes, scene.isoEdges);
 
     const pillIssues: string[] = [];
     const flows = flowsForScenario(raw);
@@ -144,41 +78,88 @@ for (const id of ids) {
       ? flows[0].steps.map(normalizeFlowStep)
       : [{ edgeKeys: scene.isoEdges.map(e => e.key), nodes: [] as string[] }];
 
+    // Cumulative reveal like the app
+    const revealed = new Set<string>();
     for (const step of steps) {
+      for (const t of step.nodes) revealed.add(t);
+      // Also reveal endpoints of active edges
+      for (const e of scene.isoEdges) {
+        if (step.edgeKeys.includes(e.key)) {
+          const a = scene.nodes.find(n => n.id === e.fromId);
+          const b = scene.nodes.find(n => n.id === e.toId);
+          if (a) revealed.add(a.type);
+          if (b) revealed.add(b.type);
+        }
+      }
+
+      const obstacles: { x: number; y: number; w: number; h: number }[] = [];
+      const hard: { x: number; y: number; w: number; h: number }[] = [];
+      for (const n of scene.nodes) {
+        const r = nodeScreenRect(n);
+        obstacles.push({ x: r.x - 10, y: r.y - 10, w: r.w + 20, h: r.h + 20 });
+        const name = namePlateRect(n);
+        obstacles.push({ x: name.x - 10, y: name.y - 8, w: name.w + 20, h: name.h + 16 });
+        hard.push({ x: name.x - 8, y: name.y - 6, w: name.w + 16, h: name.h + 12 });
+      }
+
+      const huggedFloors = [];
+      for (const f of scene.floors) {
+        const visible = f.memberIds
+          .map(mid => scene.nodes.find(n => n.id === mid))
+          .filter((n): n is NonNullable<typeof n> => !!n && revealed.has(n.type));
+        if (!visible.length) continue;
+        const hugged = floorHuggedToMembers(f, visible);
+        huggedFloors.push(hugged);
+        const r = floorScreenRect(hugged);
+        obstacles.push({ x: r.x - 12, y: r.y - 12, w: r.w + 24, h: r.h + 24 });
+        const title = labelEn(f.label);
+        if (title) {
+          const tw = measurePillWidth(title, PILL_FONT);
+          const pill = floorPillRect(hugged, tw);
+          hard.push({ x: pill.x - 10, y: pill.y - 10, w: pill.w + 20, h: pill.h + 20 });
+        }
+      }
+
       const activeKeys = new Set(step.edgeKeys);
       const candidates = [];
       for (const e of scene.isoEdges) {
-        if (!activeKeys.has(e.key) || !e.label || e.gridPath.length < 2) continue;
-        const pts =
-          e.screenPath && e.screenPath.length >= 2
-            ? e.screenPath
-            : e.gridPath.map(p => ({ x: p.x, y: p.y }));
-        // Prefer real screen path; if only grid, skip precise pill checks
-        if (!e.screenPath || e.screenPath.length < 2) continue;
+        if (!activeKeys.has(e.key) || !e.label || !e.screenPath || e.screenPath.length < 2) continue;
         candidates.push({
           id: `e-${e.id}`,
           text: labelEn(e.label),
-          path: pts,
+          prefer: e.screenPath[Math.floor(e.screenPath.length / 2)],
+          path: e.screenPath,
+          kind: 'edge' as const,
         });
       }
-      const labels = placeEdgePills(candidates, obstacles);
-      const stepEdgePill = findEdgeOverlaps(scene.nodes, scene.isoEdges, labels).filter(s =>
-        s.startsWith('edge-pill'),
-      );
-      pillIssues.push(...stepEdgePill.map(s => `step:${s}`));
+      const labels = placeLabels(candidates, obstacles, hard);
+
+      // Assert no edge pill overlaps a hugged floor title (the bug v33 missed).
       for (const lab of labels) {
-        for (const f of scene.floors) {
-          const pill = floorPillRect(f);
-          if (pill.w <= 0 || pill.h <= 0) continue;
-          // Hard geometric overlap only (app placeLabels uses ≥10px pad vs floor).
-          if (aabbHit(lab, pill, 0)) {
-            pillIssues.push(`edge-floor-pill ${lab.id}↔${f.id}`);
+        for (const f of huggedFloors) {
+          const title = labelEn(f.label);
+          if (!title) continue;
+          const tw = measurePillWidth(title, PILL_FONT);
+          const pill = floorPillRect(f, tw);
+          if (aabbHit(lab, pill, 4)) {
+            pillIssues.push(`edge-floor-pill ${lab.id}(${lab.text})↔${f.id}(${title})`);
+          }
+        }
+        for (const other of labels) {
+          if (other.id === lab.id) continue;
+          if (aabbHit(lab, other, 4)) {
+            pillIssues.push(`edge-pill ${lab.id}↔${other.id}`);
           }
         }
       }
     }
 
-    const issues = [...layoutIssues, ...edgeIssues, ...[...new Set(pillIssues)]];
+    const issues = [
+      ...layoutIssues,
+      ...edgeIssues,
+      ...fanIssues,
+      ...[...new Set(pillIssues)],
+    ];
     const line = `${id} [${orientation}] nodes=${scene.nodes.length} floors=${scene.floors.length} edges=${scene.isoEdges.length} gap≥${MIN_FOOTPRINT_GAP} → ${
       issues.length ? `FAIL ${issues.join('; ')}` : 'ok'
     }`;

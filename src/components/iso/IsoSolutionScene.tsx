@@ -18,6 +18,7 @@ import {
   buildIsoScene,
   computeFitViewBox,
   FLOOR_PAD,
+  floorPillRect,
   floorScreenRect,
   namePlateRect,
   nodeScreenRect,
@@ -210,16 +211,41 @@ export function IsoSolutionScene(props: IsoSceneProps) {
   // Edge labels first so focusBounds can keep them inside the frame.
   const labels: IsoLabel[] = useMemo(() => {
     const obstacles: { x: number; y: number; w: number; h: number }[] = [];
+    const hard: { x: number; y: number; w: number; h: number }[] = [];
     for (const n of scene.nodes) {
       const r = nodeScreenRect(n);
       obstacles.push({ x: r.x - 10, y: r.y - 10, w: r.w + 20, h: r.h + 20 });
       const name = namePlateRect(n);
       obstacles.push({ x: name.x - 10, y: name.y - 8, w: name.w + 20, h: name.h + 16 });
+      hard.push({ x: name.x - 8, y: name.y - 6, w: name.w + 16, h: name.h + 12 });
     }
     for (const f of scene.floors) {
-      const r = floorScreenRect(f);
-      // Extra pad so edge pills (e.g. 'distribute') never kiss floor titles ('Query path').
+      // Match render: step mode hugs only revealed members so title sits on the visible slab.
+      const visible = f.memberIds
+        .map(id => nodeById.get(id))
+        .filter((n): n is NonNullable<typeof n> => !!n && (overviewMode || revealedNodes.has(n.type)));
+      if (!visible.length) continue;
+      const hugged = overviewMode
+        ? f
+        : {
+            ...f,
+            gx: Math.min(...visible.map(m => m.gx)) - FLOOR_PAD,
+            gy: Math.min(...visible.map(m => m.gy)) - FLOOR_PAD,
+            w: Math.max(...visible.map(m => m.gx + m.w)) + FLOOR_PAD - (Math.min(...visible.map(m => m.gx)) - FLOOR_PAD),
+            d: Math.max(...visible.map(m => m.gy + m.d)) + FLOOR_PAD - (Math.min(...visible.map(m => m.gy)) - FLOOR_PAD),
+          };
+      const r = floorScreenRect(hugged);
       obstacles.push({ x: r.x - 12, y: r.y - 12, w: r.w + 24, h: r.h + 24 });
+      const title = localizedText(
+        typeof hugged.label === 'string' ? { en: hugged.label, ar: hugged.label } : hugged.label,
+        lang,
+      );
+      if (title) {
+        const tw = measurePillWidth(title, overviewMode ? PILL_FONT * labelScale : PILL_FONT);
+        const pill = floorPillRect(hugged, tw);
+        hard.push({ x: pill.x - 10, y: pill.y - 10, w: pill.w + 20, h: pill.h + 20 });
+        obstacles.push({ x: pill.x - 10, y: pill.y - 10, w: pill.w + 20, h: pill.h + 20 });
+      }
     }
     const candidates: {
       id: string;
@@ -244,8 +270,8 @@ export function IsoSolutionScene(props: IsoSceneProps) {
         kind: 'edge',
       });
     }
-    return placeLabels(candidates, obstacles);
-  }, [scene, lang, activeEdgeKeys, packet, edgeScreen]);
+    return placeLabels(candidates, obstacles, hard);
+  }, [scene, lang, activeEdgeKeys, packet, edgeScreen, overviewMode, revealedNodes, nodeById, labelScale]);
 
   const focusBounds = useMemo(() => {
     // Frame active + already-revealed neighbors so dimmed crowd/blocks aren't sliced.

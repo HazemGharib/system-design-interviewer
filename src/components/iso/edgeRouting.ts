@@ -5,7 +5,7 @@
 import type { WalkthroughEdge } from '../../interactive/solutionFlows';
 import { LAYOUT_GAP, type IsoEdge, type IsoNode } from './isoLayout';
 import { buildScreenEdgePath } from './isoEdges';
-import { NODE_H } from './project';
+import { NODE_D, NODE_H } from './project';
 
 /** Grid-unit lane spacing ≈ 16px+ screen (iso scale ~15.65 px/gu). */
 export const EDGE_LANE_GAP_GU = 1.05;
@@ -17,6 +17,8 @@ export const EDGE_MIN_SCREEN_GAP = 10;
 export const EDGE_OVERLAP_MIN_LEN = 18;
 /** Ignore samples this close to either endpoint (ports legitimately converge). */
 export const EDGE_ENDPOINT_IGNORE_PX = 28;
+/** Min angular separation (degrees) between edges leaving/entering the same node. */
+export const FANOUT_MIN_ANGLE_DEG = 20;
 
 type Pt = { x: number; y: number };
 type Face = 'e' | 'w' | 'n' | 's';
@@ -363,11 +365,9 @@ export function buildSeparatedIsoEdges(
     return routeAroundFootprints(a, b, nodes, vertical);
   });
 
-  // Prefer unique bend depths for edges leaving the same node in the same direction
-  fanOutSharedCorridors(edges, nodeMap, paths, vertical);
+  // Light lane separation only — primary fan-out is node placement (spreadFanoutNodes).
   applyPorts(nodes, nodeMap, edges, paths);
   separateLanes(paths);
-  // One more port snap after lane shifts so ends stay on faces
   applyPorts(nodes, nodeMap, edges, paths);
   separateLanes(paths);
 
@@ -494,118 +494,6 @@ function bowOffset(pts: { x: number; y: number }[], ox: number, oy: number) {
  * When several edges leave A toward the +x (or +y) half-plane along the same
  * first corridor, give each a unique bend so they don't stack.
  */
-function fanOutSharedCorridors(
-  edges: WalkthroughEdge[],
-  nodeMap: Map<string, IsoNode>,
-  paths: Pt[][],
-  vertical: boolean,
-) {
-  // Group by fromId
-  const byFrom = new Map<string, number[]>();
-  edges.forEach((e, i) => {
-    const list = byFrom.get(e.fromId) || [];
-    list.push(i);
-    byFrom.set(e.fromId, list);
-  });
-
-  for (const [, idxs] of byFrom) {
-    if (idxs.length < 2) continue;
-    // Sort by target position on cross axis
-    idxs.sort((ia, ib) => {
-      const ta = nodeMap.get(edges[ia].toId)!;
-      const tb = nodeMap.get(edges[ib].toId)!;
-      return vertical
-        ? ta.gx + ta.w / 2 - (tb.gx + tb.w / 2)
-        : ta.gy + ta.d / 2 - (tb.gy + tb.d / 2);
-    });
-    const n = idxs.length;
-    idxs.forEach((ei, rank) => {
-      const lane = (rank - (n - 1) / 2) * EDGE_LANE_GAP_GU;
-      const path = paths[ei];
-      const from = nodeMap.get(edges[ei].fromId)!;
-      const to = nodeMap.get(edges[ei].toId)!;
-      if (path.length < 2) return;
-
-      // Rebuild as a gated HV/VH with lane offset on the first corridor
-      const ax = from.gx + from.w / 2;
-      const ay = from.gy + from.d / 2;
-      const bx = to.gx + to.w / 2;
-      const by = to.gy + to.d / 2;
-
-      if (!vertical) {
-        // Horizontal primary: first go to y = ay + lane, then to bx, then by
-        const yLane = ay + lane;
-        const next: Pt[] = [
-          { x: ax, y: ay },
-          { x: ax, y: yLane },
-          { x: bx, y: yLane },
-          { x: bx, y: by },
-        ];
-        // Collapse near-duplicates
-        paths[ei] = dedupePath(next);
-      } else {
-        const xLane = ax + lane;
-        const next: Pt[] = [
-          { x: ax, y: ay },
-          { x: xLane, y: ay },
-          { x: xLane, y: by },
-          { x: bx, y: by },
-        ];
-        paths[ei] = dedupePath(next);
-      }
-
-      // If the fanned path crosses a foreign footprint, fall back to detour around maxY/minY
-      if (crossesNodes(paths[ei], from, to, [...nodeMap.values()])) {
-        const pad = LAYOUT_GAP + Math.abs(lane);
-        const detourY = lane >= 0
-          ? Math.max(from.gy + from.d, to.gy + to.d) + pad
-          : Math.min(from.gy, to.gy) - pad;
-        paths[ei] = dedupePath([
-          { x: ax, y: ay },
-          { x: ax, y: detourY },
-          { x: bx, y: detourY },
-          { x: bx, y: by },
-        ]);
-      }
-    });
-  }
-
-  // Also fan edges that share the same toId (converging)
-  const byTo = new Map<string, number[]>();
-  edges.forEach((e, i) => {
-    const list = byTo.get(e.toId) || [];
-    list.push(i);
-    byTo.set(e.toId, list);
-  });
-  for (const [, idxs] of byTo) {
-    if (idxs.length < 2) continue;
-    // Only adjust if they still share a collinear approach after from-fan
-    separateLanes(paths);
-  }
-}
-
-function dedupePath(path: Pt[]): Pt[] {
-  const out: Pt[] = [];
-  for (const p of path) {
-    const prev = out[out.length - 1];
-    if (prev && Math.abs(prev.x - p.x) < 1e-6 && Math.abs(prev.y - p.y) < 1e-6) continue;
-    // Collapse collinear middle points
-    if (out.length >= 2) {
-      const a = out[out.length - 2];
-      const b = out[out.length - 1];
-      const colH = Math.abs(a.y - b.y) < 1e-6 && Math.abs(b.y - p.y) < 1e-6;
-      const colV = Math.abs(a.x - b.x) < 1e-6 && Math.abs(b.x - p.x) < 1e-6;
-      if (colH || colV) {
-        out[out.length - 1] = p;
-        continue;
-      }
-    }
-    out.push(p);
-  }
-  return out;
-}
-
-/** Local unit tangent at arc-length position along polyline. */
 function tangentAt(pts: { x: number; y: number }[], atLen: number): { x: number; y: number } {
   let acc = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -795,5 +683,99 @@ export function findEdgeOverlaps(
     }
   }
 
+  return issues;
+}
+
+function leaveAngle(
+  hub: IsoNode,
+  other: IsoNode,
+  _screenPts: { x: number; y: number }[] | undefined,
+  _fromHub: boolean,
+): number {
+  // Grid-space leave direction — matches the placement fan (not bowed strokes).
+  const hx = hub.gx + hub.w / 2;
+  const hy = hub.gy + hub.d / 2;
+  const ox = other.gx + other.w / 2;
+  const oy = other.gy + other.d / 2;
+  return (Math.atan2(oy - hy, ox - hx) * 180) / Math.PI;
+}
+
+function angleDelta(a: number, b: number) {
+  let d = Math.abs(a - b) % 360;
+  if (d > 180) d = 360 - d;
+  return d;
+}
+
+/**
+ * Flag pairs of edges that leave (or arrive at) the same node with nearly the
+ * same screen direction (&lt; FANOUT_MIN_ANGLE_DEG) when an alternate cross-axis
+ * placement for one neighbor would be free.
+ */
+export function findFanoutAngleIssues(
+  nodes: IsoNode[],
+  isoEdges: IsoEdge[],
+  minDeg = FANOUT_MIN_ANGLE_DEG,
+): string[] {
+  const issues: string[] = [];
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
+
+  const checkHub = (hubId: string, edges: IsoEdge[], outbound: boolean) => {
+    if (edges.length < 2) return;
+    const hub = nodeMap.get(hubId);
+    if (!hub || hub.type === 'client') return;
+    for (let i = 0; i < edges.length; i++) {
+      for (let j = i + 1; j < edges.length; j++) {
+        const ea = edges[i];
+        const eb = edges[j];
+        const oa = nodeMap.get(outbound ? ea.toId : ea.fromId)!;
+        const ob = nodeMap.get(outbound ? eb.toId : eb.fromId)!;
+        if (!oa || !ob || oa.type === 'client' || ob.type === 'client') continue;
+        // Use node-center directions (layout intent), not bowed stroke tangents.
+        const angA = leaveAngle(hub, oa, undefined, outbound);
+        const angB = leaveAngle(hub, ob, undefined, outbound);
+        const delta = angleDelta(angA, angB);
+        if (delta >= minDeg) continue;
+        // Already spread on the cross axis — directions can still look acute in iso.
+        const crossA = oa.gy + oa.d / 2;
+        const crossB = ob.gy + ob.d / 2;
+        if (Math.abs(crossA - crossB) >= NODE_D + 2) continue;
+        // Alternative placement exists if shifting ob on the cross axis by ≥1 lane clears footprints.
+        const lane = NODE_D + LAYOUT_GAP;
+        let altOk = false;
+        for (const sign of [-1, 1]) {
+          const trial = { ...ob, gy: ob.gy + sign * lane };
+          const clash = nodes.some(
+            n =>
+              n.id !== ob.id &&
+              n.id !== hub.id &&
+              Math.abs(n.gx + n.w / 2 - (trial.gx + trial.w / 2)) < (n.w + trial.w) / 2 + LAYOUT_GAP &&
+              Math.abs(n.gy + n.d / 2 - (trial.gy + trial.d / 2)) < (n.d + trial.d) / 2 + LAYOUT_GAP,
+          );
+          if (!clash) {
+            altOk = true;
+            break;
+          }
+        }
+        if (altOk) {
+          issues.push(
+            `fanout-angle ${ea.key}↔${eb.key} @${hubId} (${delta.toFixed(1)}°<${minDeg}°)`,
+          );
+        }
+      }
+    }
+  };
+
+  const byFrom = new Map<string, IsoEdge[]>();
+  const byTo = new Map<string, IsoEdge[]>();
+  for (const e of isoEdges) {
+    const fo = byFrom.get(e.fromId) || [];
+    fo.push(e);
+    byFrom.set(e.fromId, fo);
+    const ti = byTo.get(e.toId) || [];
+    ti.push(e);
+    byTo.set(e.toId, ti);
+  }
+  for (const [id, list] of byFrom) checkHub(id, list, true);
+  for (const [id, list] of byTo) checkHub(id, list, false);
   return issues;
 }

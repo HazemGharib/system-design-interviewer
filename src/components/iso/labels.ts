@@ -1,4 +1,3 @@
-import { measureTextWidth } from '../../interactive/drawingGeom';
 import {
   OUTLINE_HARD,
   PILL_FONT,
@@ -7,6 +6,7 @@ import {
   PILL_SHADOW_DY,
   type IsoPt,
 } from './project';
+import { measureTextWidth } from './textMeasure';
 
 export type IsoLabel = {
   id: string;
@@ -73,7 +73,8 @@ function samplePath(pts: IsoPt[], count = 14): IsoPt[] {
 
 /**
  * Place edge-label pills on the edge segment, colliding with block silhouettes,
- * on-block name text, floors, and each other — never covering a block name.
+ * on-block name text, floors, and each other — never covering a block name
+ * or a hard obstacle (floor/container title pills).
  */
 export function placeLabels(
   candidates: {
@@ -84,6 +85,7 @@ export function placeLabels(
     kind?: IsoLabel['kind'];
   }[],
   obstacles: { x: number; y: number; w: number; h: number }[],
+  hardObstacles: { x: number; y: number; w: number; h: number }[] = [],
 ): IsoLabel[] {
   const placed: IsoLabel[] = [];
   const h = PILL_H;
@@ -92,11 +94,14 @@ export function placeLabels(
     if (!c.text) continue;
     const w = measurePillWidth(c.text);
     const boxAt = (lx: number, ly: number) => ({ x: lx, y: ly, w, h });
-    const hitCount = (lx: number, ly: number) => {
-      const box = boxAt(lx, ly);
+    const hitsHard = (box: { x: number; y: number; w: number; h: number }) => {
+      for (const o of hardObstacles) if (overlaps(box, o, 8)) return true;
+      for (const p of placed) if (overlaps(box, p, 6)) return true;
+      return false;
+    };
+    const softHits = (box: { x: number; y: number; w: number; h: number }) => {
       let n = 0;
       for (const o of obstacles) if (overlaps(box, o, 14)) n++;
-      for (const p of placed) if (overlaps(box, p, 6)) n++;
       return n;
     };
 
@@ -109,8 +114,20 @@ export function placeLabels(
 
     // Prefer below the stroke (screen +Y) — above lands on block top faces / names.
     const offsets: [number, number][] = [];
-    for (const oy of [22, 30, 38, 48, 60, 74, 90, 110, -24, -34, -48]) {
-      offsets.push([0, oy], [18, oy], [-18, oy], [32, oy], [-32, oy], [48, oy], [-48, oy]);
+    for (const oy of [22, 30, 38, 48, 60, 74, 90, 110, 130, 150, -24, -34, -48, -64, -80]) {
+      offsets.push(
+        [0, oy],
+        [18, oy],
+        [-18, oy],
+        [32, oy],
+        [-32, oy],
+        [48, oy],
+        [-48, oy],
+        [64, oy],
+        [-64, oy],
+        [80, oy],
+        [-80, oy],
+      );
     }
 
     let best: { x: number; y: number; score: number } | null = null;
@@ -120,17 +137,34 @@ export function placeLabels(
       for (const [ox, oy] of offsets) {
         const x = a.x - w / 2 + ox;
         const y = a.y - h / 2 + oy;
-        const hits = hitCount(x, y);
+        const box = boxAt(x, y);
+        if (hitsHard(box)) continue; // never cover floor titles / other pills
+        const hits = softHits(box);
         const belowBonus = oy > 0 ? 4 : 0;
-        // Soft: allow evaluating overlapping candidates; hard-clear wins first.
-        const score = (hits === 0 ? 1000 : -hits * 40) + midBias * 10 + belowBonus - Math.hypot(ox, oy) * 0.03;
+        const score =
+          (hits === 0 ? 1000 : -hits * 40) + midBias * 10 + belowBonus - Math.hypot(ox, oy) * 0.03;
         if (!best || score > best.score) best = { x, y, score };
       }
     }
 
+    // Last resort: spiral search for any hard-clear slot near path mid.
     if (!best) {
       const mid = anchors[Math.floor(anchors.length / 2)];
-      best = { x: mid.x - w / 2, y: mid.y + 40, score: -999 };
+      outer: for (let r = 20; r <= 180; r += 12) {
+        for (let a = 0; a < 12; a++) {
+          const rad = (a / 12) * Math.PI * 2;
+          const x = mid.x - w / 2 + Math.cos(rad) * r;
+          const y = mid.y - h / 2 + Math.sin(rad) * r;
+          if (hitsHard(boxAt(x, y))) continue;
+          best = { x, y, score: -500 + r };
+          break outer;
+        }
+      }
+    }
+
+    if (!best) {
+      // Still nowhere — skip rather than cover a floor title.
+      continue;
     }
 
     placed.push({ id: c.id, text: c.text, x: best.x, y: best.y, w, h, kind: c.kind });

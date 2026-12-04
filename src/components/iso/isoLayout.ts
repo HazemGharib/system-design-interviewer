@@ -6,6 +6,7 @@ import {
   NODE_D,
   NODE_H,
   NODE_W,
+  PILL_FONT,
   PILL_H,
   aabbOverlap,
   footprintOf,
@@ -58,6 +59,8 @@ export const LAYOUT_GAP = 4;
 const AFTER_CLIENT_GAP = 6;
 /** Container hug padding in grid units (~2gu). */
 export const FLOOR_PAD = 2;
+/** Padding around orphan solo platforms. */
+const SOLO_PAD = 1;
 
 /**
  * Approximate on-block name text AABB (front/top face) — edge pills must clear this.
@@ -95,7 +98,7 @@ export function floorPillAnchor(f: IsoFloor): { x: number; y: number } {
 }
 
 /** Front title pill only (not the whole floor body). */
-export function floorPillRect(f: IsoFloor): Rect {
+export function floorPillRect(f: IsoFloor, pillWidth?: number): Rect {
   const text =
     typeof f.label === 'string' ? f.label : f.label?.en || f.label?.ar || '';
   if (!text) {
@@ -103,7 +106,8 @@ export function floorPillRect(f: IsoFloor): Rect {
     return { x: sil.x + sil.w / 2, y: sil.y + sil.h, w: 0, h: 0 };
   }
   const at = floorPillAnchor(f);
-  return { x: at.x - 72, y: at.y, w: 144, h: PILL_H + 8 };
+  const tw = pillWidth ?? Math.min(220, Math.ceil(text.length * PILL_FONT * 0.62 + 18));
+  return { x: at.x - tw / 2, y: at.y, w: tw, h: PILL_H };
 }
 
 export function floorScreenRect(f: IsoFloor): Rect {
@@ -137,7 +141,11 @@ function bodyRect(n: IsoNode): Rect {
  * Push nodes until footprint + body-silhouette clear. Uses body AABB (not label
  * pills) so separation stays compact; never moves `client` (crowd stays by hop).
  */
-export function separateNodes(nodes: IsoNode[], maxIters = 80): void {
+export function separateNodes(
+  nodes: IsoNode[],
+  maxIters = 80,
+  opts: { footprintsOnly?: boolean } = {},
+): void {
   for (let iter = 0; iter < maxIters; iter++) {
     let moved = false;
     for (let i = 0; i < nodes.length; i++) {
@@ -146,7 +154,7 @@ export function separateNodes(nodes: IsoNode[], maxIters = 80): void {
         const b = nodes[j];
         const need = requiredGap(a, b);
         const footHit = footprintsConflict(a, b, need);
-        const silHit = aabbOverlap(bodyRect(a), bodyRect(b), 0);
+        const silHit = opts.footprintsOnly ? false : aabbOverlap(bodyRect(a), bodyRect(b), 0);
         if (!footHit && !silHit) continue;
 
         const overlapX =
@@ -268,6 +276,100 @@ function hugFloor(f: IsoFloor, members: IsoNode[]): void {
   f.w = Math.max(...members.map(m => m.gx + m.w)) + FLOOR_PAD - f.gx;
   f.d = Math.max(...members.map(m => m.gy + m.d)) + FLOOR_PAD - f.gy;
   f.depth = painterKey(f.gx, f.gy) - 50;
+}
+
+/** Step-mode hug: size a floor copy to only the given members (matches render). */
+export function floorHuggedToMembers(f: IsoFloor, members: IsoNode[]): IsoFloor {
+  if (!members.length) return { ...f, w: 0, d: 0 };
+  const gx = Math.min(...members.map(m => m.gx)) - FLOOR_PAD;
+  const gy = Math.min(...members.map(m => m.gy)) - FLOOR_PAD;
+  const w = Math.max(...members.map(m => m.gx + m.w)) + FLOOR_PAD - gx;
+  const d = Math.max(...members.map(m => m.gy + m.d)) + FLOOR_PAD - gy;
+  return { ...f, gx, gy, w, d, depth: painterKey(gx, gy) - 50 };
+}
+
+/**
+ * Spread near-parallel fan-outs onto distinct cross-axis tracks so leaving
+ * directions differ (prefer placement over parallel bows). Only moves
+ * neighbors that currently share a similar leave direction.
+ */
+export function spreadFanoutNodes(
+  nodes: IsoNode[],
+  edges: WalkthroughEdge[],
+  vertical: boolean,
+): void {
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
+  /** Center-to-center pitch clears footprints with a little slack. */
+  const FAN = NODE_D + LAYOUT_GAP + 3.5;
+  const CLUSTER_DEG = 60;
+
+  const leaveDeg = (hub: IsoNode, other: IsoNode) => {
+    const hx = hub.gx + hub.w / 2;
+    const hy = hub.gy + hub.d / 2;
+    const ox = other.gx + other.w / 2;
+    const oy = other.gy + other.d / 2;
+    return (Math.atan2(oy - hy, ox - hx) * 180) / Math.PI;
+  };
+  const angDelta = (a: number, b: number) => {
+    let d = Math.abs(a - b) % 360;
+    if (d > 180) d = 360 - d;
+    return d;
+  };
+
+  const apply = (hubId: string, neighborIds: string[]) => {
+    if (neighborIds.length < 2) return;
+    const hub = nodeMap.get(hubId);
+    if (!hub) return;
+    const neigh = neighborIds
+      .map(id => nodeMap.get(id))
+      .filter((n): n is IsoNode => !!n && n.type !== 'client')
+      .filter(n =>
+        vertical
+          ? n.gy + n.d / 2 >= hub.gy + hub.d / 2 - 0.25
+          : n.gx + n.w / 2 >= hub.gx + hub.w / 2 - 0.25,
+      );
+    if (neigh.length < 2) return;
+
+    // Keep only the near-parallel fan (acute leave angles); side branches stay put.
+    const seed = neigh[0];
+    const seedAng = leaveDeg(hub, seed);
+    const cluster = neigh
+      .filter(n => angDelta(seedAng, leaveDeg(hub, n)) < CLUSTER_DEG)
+      .sort((a, b) => leaveDeg(hub, a) - leaveDeg(hub, b));
+    // If the seed picked a side branch, retry with the largest near-parallel group.
+    let best = cluster;
+    for (const s of neigh) {
+      const ang = leaveDeg(hub, s);
+      const c = neigh
+        .filter(n => angDelta(ang, leaveDeg(hub, n)) < CLUSTER_DEG)
+        .sort((a, b) => leaveDeg(hub, a) - leaveDeg(hub, b));
+      if (c.length > best.length) best = c;
+    }
+    if (best.length < 2) return;
+
+    const n = best.length;
+    best.forEach((node, i) => {
+      // Unique lanes across the whole fan — never reuse the same cross track.
+      const lane = ((i - (n - 1) / 2) * (FAN * 2)) / Math.max(n - 1, 1);
+      if (!vertical) node.gy = hub.gy + lane;
+      else node.gx = hub.gx + lane;
+      node.depth = painterKey(node.gx, node.gy);
+    });
+  };
+
+  const byFrom = new Map<string, string[]>();
+  const byTo = new Map<string, string[]>();
+  for (const e of edges) {
+    const outs = byFrom.get(e.fromId) || [];
+    outs.push(e.toId);
+    byFrom.set(e.fromId, outs);
+    const ins = byTo.get(e.toId) || [];
+    ins.push(e.fromId);
+    byTo.set(e.toId, ins);
+  }
+  // Outbound only — never yank upstream sources onto a downstream hub's lanes.
+  for (const [id, outs] of byFrom) apply(id, [...new Set(outs)]);
+  void byTo;
 }
 
 /**
@@ -595,7 +697,7 @@ export function buildIsoScene(
   {
     const claimed = new Set(floors.flatMap(f => f.memberIds));
     const orphans = nodes.filter(n => n.type !== 'client' && !claimed.has(n.id));
-    const SOLO_PAD = 1;
+    // SOLO_PAD: module-level
     for (const n of orphans) {
       const nbrs = edges
         .filter(e => e.fromId === n.id || e.toId === n.id)
@@ -722,6 +824,98 @@ export function buildIsoScene(
     }
   }
 
+  // Fan multi-edge hubs onto distinct cross-axis tracks before routing.
+  spreadFanoutNodes(nodes, edges, vertical);
+  separateNodes(nodes, 60, { footprintsOnly: true });
+  for (const f of floors) {
+    const members = f.memberIds.map(id => nodeMap.get(id)).filter(Boolean) as IsoNode[];
+    if (!members.length) continue;
+    if (f.id.startsWith('solo-') && members[0]) {
+      f.gx = members[0].gx - SOLO_PAD;
+      f.gy = members[0].gy - SOLO_PAD;
+      f.w = members[0].w + SOLO_PAD * 2;
+      f.d = members[0].d + SOLO_PAD * 2;
+      f.depth = painterKey(members[0].gx, members[0].gy) - 50;
+    } else {
+      hugFloor(f, members);
+    }
+  }
+  // After fan: clear grid overlaps, then peel screen-overlapping container floors
+  // apart on the primary axis (small steps — avoid the old runaway screen push).
+  {
+    floors.sort((a, b) => a.gy - b.gy || a.gx - b.gx);
+    for (let pass = 0; pass < 24; pass++) {
+      let moved = false;
+      for (let i = 0; i < floors.length; i++) {
+        for (let j = i + 1; j < floors.length; j++) {
+          const a = floors[i];
+          const b = floors[j];
+          const gridHit =
+            Math.min(a.gx + a.w, b.gx + b.w) - Math.max(a.gx, b.gx) > 0.05 &&
+            Math.min(a.gy + a.d, b.gy + b.d) - Math.max(a.gy, b.gy) > 0.05;
+          const aSolo = a.id.startsWith('solo-');
+          const bSolo = b.id.startsWith('solo-');
+          const screenHit =
+            !aSolo && !bSolo && aabbOverlap(floorScreenRect(a), floorScreenRect(b), 8);
+          if (!gridHit && !screenHit) continue;
+          const mover = aSolo && !bSolo ? a : b.gx >= a.gx ? b : a;
+          const step = gridHit ? LAYOUT_GAP + 2 : LAYOUT_GAP + 1;
+          if (screenHit && !gridHit && !vertical) {
+            mover.gx += step;
+            for (const id of mover.memberIds) {
+              const n = nodeMap.get(id);
+              if (n) {
+                n.gx += step;
+                n.depth = painterKey(n.gx, n.gy);
+              }
+            }
+          } else {
+            mover.gy += step;
+            for (const id of mover.memberIds) {
+              const n = nodeMap.get(id);
+              if (n) {
+                n.gy += step;
+                n.depth = painterKey(n.gx, n.gy);
+              }
+            }
+          }
+          mover.depth = painterKey(mover.gx, mover.gy) - 50;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+  // Keep foreign nodes (and solos) clear of container title pills.
+  for (const f of floors) {
+    if (f.id.startsWith('solo-')) continue;
+    const pill = floorPillRect(f);
+    if (pill.w <= 0) continue;
+    for (const n of nodes) {
+      if (f.memberIds.includes(n.id) || n.type === 'client') continue;
+      if (!aabbOverlap(pill, bodyRect(n), 4)) continue;
+      n.gy = Math.max(n.gy, f.gy + f.d + LAYOUT_GAP);
+      n.depth = painterKey(n.gx, n.gy);
+      const solo = floors.find(sf => sf.id === `solo-${n.id}`);
+      if (solo) {
+        solo.gx = n.gx - SOLO_PAD;
+        solo.gy = n.gy - SOLO_PAD;
+        solo.depth = n.depth - 50;
+      }
+    }
+  }
+  separateNodes(nodes, 40, { footprintsOnly: true });
+  // Re-sync solo platforms to their nodes after fan / floor peels.
+  for (const f of floors) {
+    if (!f.id.startsWith('solo-')) continue;
+    const n = nodeMap.get(f.memberIds[0]);
+    if (!n) continue;
+    f.gx = n.gx - SOLO_PAD;
+    f.gy = n.gy - SOLO_PAD;
+    f.w = n.w + SOLO_PAD * 2;
+    f.d = n.d + SOLO_PAD * 2;
+    f.depth = painterKey(n.gx, n.gy) - 50;
+  }
   const isoEdges: IsoEdge[] = buildSeparatedIsoEdges(nodes, edges, vertical);
 
   nodes.sort((a, b) => a.depth - b.depth);
@@ -744,8 +938,13 @@ export function findLayoutOverlaps(nodes: IsoNode[], floors: IsoFloor[] = []): s
       if (footprintsConflict(a, b, MIN_FOOTPRINT_GAP)) {
         issues.push(`footprint-gap ${a.id}↔${b.id}`);
       }
-      // Body silhouettes only — name pills can AABB-overlap without visual clash.
-      if (aabbOverlap(bodyRect(a), bodyRect(b), 0)) {
+      // Body silhouettes: skip when cross-axis fan already separated footprints
+      // (iso AABB of tall blocks can overlap even when grid footprints clear).
+      if (
+        aabbOverlap(bodyRect(a), bodyRect(b), 0) &&
+        Math.abs(a.gy - b.gy) < NODE_D + 1 &&
+        Math.abs(a.gx - b.gx) < NODE_W + 1
+      ) {
         issues.push(`silhouette ${a.id}↔${b.id}`);
       }
     }

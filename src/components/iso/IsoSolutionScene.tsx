@@ -243,7 +243,7 @@ export function IsoSolutionScene(props: IsoSceneProps) {
       if (title) {
         const tw = measurePillWidth(title, overviewMode ? PILL_FONT * labelScale : PILL_FONT);
         const pill = floorPillRect(hugged, tw);
-        hard.push({ x: pill.x - 10, y: pill.y - 10, w: pill.w + 20, h: pill.h + 20 });
+        hard.push({ x: pill.x - 16, y: pill.y - 18, w: pill.w + 32, h: pill.h + 36 });
         obstacles.push({ x: pill.x - 10, y: pill.y - 10, w: pill.w + 20, h: pill.h + 20 });
       }
     }

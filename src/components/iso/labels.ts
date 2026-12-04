@@ -95,7 +95,7 @@ export function placeLabels(
     const w = measurePillWidth(c.text);
     const boxAt = (lx: number, ly: number) => ({ x: lx, y: ly, w, h });
     const hitsHard = (box: { x: number; y: number; w: number; h: number }) => {
-      for (const o of hardObstacles) if (overlaps(box, o, 8)) return true;
+      for (const o of hardObstacles) if (overlaps(box, o, 14)) return true;
       for (const p of placed) if (overlaps(box, p, 6)) return true;
       return false;
     };
